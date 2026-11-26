@@ -1,9 +1,15 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Naming convention helpers.
 
-Pure Python (no bpy), so this module can be tested anywhere.
+Pure Python (no bpy), so this module can be tested anywhere (tests/test_naming.py).
 Default convention: SM_<Asset>_<Part>_low / SM_<Asset>_<Part>_high[_<Tag>]
 <Part> is optional so single-piece props (SM_Crate_low) still pass.
+
+Everything about names lives here: what the convention looks like (Convention),
+how an old name is turned into convention pieces (token, part_from_name,
+tag_from_name, role_from_name), how a free name is found (numbered), and how
+a name is made safe for disk (safe_name). The callers (Fix > Rename, Name Pairs,
+Batch Export) decide which objects to rename; this module decides the text.
 """
 import re
 from dataclasses import dataclass
@@ -30,6 +36,13 @@ JUNK_PATTERNS = (
 BLENDER_DEFAULTS = re.compile(
     r"^(Cube|Sphere|UVSphere|Cylinder|Plane|Icosphere|Torus|Cone|Circle|Suzanne|Grid|Monkey)$")
 
+# Words artists use for low and high poly, whatever the convention's own suffixes are.
+_ROLE_WORD = re.compile(r"(?i)^(low|lo|lp|lowpoly|high|hi|hp|highpoly)$")
+_HIGH_WORD = re.compile(r"(?i)(^|[^a-z])(high|hi|hp|highpoly)([^a-z]|$)")
+_NUMBER = re.compile(r"^\d+$")
+_LOD = re.compile(r"^(?P<base>.+?)[_.]LOD(?P<n>\d+)$", re.IGNORECASE)
+_UNSAFE_ON_DISK = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+
 
 def strip_dup_suffix(name):
     return DUP_SUFFIX.sub("", name)
@@ -48,6 +61,98 @@ def is_junk_name(name, include_blender_defaults=True):
     if any(p.match(base) for p in JUNK_PATTERNS):
         return True
     return include_blender_defaults and bool(BLENDER_DEFAULTS.match(base))
+
+
+def _words(text):
+    return [w for w in re.split(r"[^A-Za-z0-9]+", text) if w]
+
+
+def _camel(words):
+    return "".join(w[:1].upper() + w[1:] for w in words)
+
+
+def token(text):
+    """Free text as one CamelCase word, low/high words dropped: 'crate_lid-01' -> 'CrateLid01'."""
+    return _camel(w for w in _words(text) if not _ROLE_WORD.match(w))
+
+
+def role_from_name(name):
+    """'high' when an old name carries a high-poly word (high, hi, hp, highpoly), else 'low'."""
+    return "high" if _HIGH_WORD.search(name) else "low"
+
+
+def part_from_name(name, prefix="", asset="", keep_numbers=False, repeat_asset=True):
+    """<Part> from an old object name, or '' when the name says nothing useful.
+
+    'Cylinder.015' -> '' (junk), 'Scale_Viewfinder.014' -> 'ScaleViewfinder'.
+    A leading convention prefix and asset word are dropped, so 'SM_Crate_Lid'
+    with asset Crate gives 'Lid', not 'SMCrateLid'.
+
+    The two renamers differ on purpose, so the differences are options:
+      keep_numbers  'crate_lid_01' -> 'Lid01' when True (Fix > Rename), 'Lid' when
+                    False (Name Pairs, which numbers duplicates itself).
+      repeat_asset  an object named just like its asset ('Crate') gives 'Crate' when
+                    True (Name Pairs) and '' when False (Fix > Rename).
+    """
+    if is_junk_name(name):
+        return ""
+    base = strip_dup_suffix(name)
+    if prefix and base.lower().startswith(prefix.lower()):
+        base = base[len(prefix):]
+    words = [w for w in _words(base) if not _ROLE_WORD.match(w)
+             and (keep_numbers or not _NUMBER.match(w))]
+    if asset and len(words) > 1 and words[0].lower() == asset.lower():
+        words = words[1:]
+    part = _camel(words)
+    if not repeat_asset and part.lower() == asset.lower():
+        return ""
+    return part
+
+
+def tag_from_name(name, low_name=None):
+    """Extra words on a high beyond its base ('Cube.001_screw_01' -> 'Screw01').
+    The base is a generic first word (Cube, pCube...) or the words of its low's name;
+    the numbers right after it (.001, 015) belong to the base too."""
+    words = [w for w in _words(strip_dup_suffix(name)) if not _ROLE_WORD.match(w)]
+    low_words = [w.lower() for w in _words(strip_dup_suffix(low_name or ""))
+                 if not _ROLE_WORD.match(w) and not _NUMBER.match(w)]
+    if words and (BLENDER_DEFAULTS.match(words[0])
+                  or any(p.match(words[0]) for p in JUNK_PATTERNS)):
+        words = words[1:]
+    else:
+        k = 0
+        while words and k < len(low_words):
+            if _NUMBER.match(words[0]):
+                words = words[1:]
+            elif words[0].lower() == low_words[k]:
+                words = words[1:]
+                k += 1
+            else:
+                break
+    while words and _NUMBER.match(words[0]):
+        words = words[1:]
+    return _camel(words)
+
+
+def numbered(base, is_free):
+    """base if is_free(base), else the first free of base02, base03, ..."""
+    text, n = base, 2
+    while not is_free(text):
+        text = f"{base}{n:02d}"
+        n += 1
+    return text
+
+
+def safe_name(name):
+    """A free-text name made safe as a folder or file name ('Props/Old' -> 'Props_Old')."""
+    out = _UNSAFE_ON_DISK.sub("_", name).strip(" .")
+    return out or "Asset"
+
+
+def split_lod(name):
+    """(name without its LOD suffix, LOD level): 'SM_Crate_low_LOD1' -> ('SM_Crate_low', 1)."""
+    m = _LOD.match(name)
+    return (m.group("base"), int(m.group("n"))) if m else (name, 0)
 
 
 @dataclass(frozen=True)
@@ -94,6 +199,19 @@ class Convention:
             if role == "high" and tag:
                 bits.append(tag)
         return self.prefix + sep.join(bits)
+
+    def strip_low(self, name):
+        """'SM_Crate_low' -> 'SM_Crate'. Other names come back unchanged."""
+        sep, low, _high = self._parts()
+        tail = sep + low
+        return name[:-len(tail)] if name.endswith(tail) else name
+
+    def collision_asset(self, name):
+        """Asset a collision mesh belongs to, from UCX_SM_<Asset>_..., or None."""
+        rest = name[4:]
+        if not rest.startswith(self.prefix):
+            return None
+        return rest[len(self.prefix):].split(self.sep or "_")[0] or None
 
     def describe(self):
         sep, low, high = self._parts()

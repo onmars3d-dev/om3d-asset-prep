@@ -1,0 +1,154 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Tests for the naming rules. Plain Python, no Blender needed:
+
+    python -m unittest discover -s tests -v
+
+naming.py is loaded by file path because importing the om3d_asset_prep
+package would pull in bpy.
+"""
+import importlib.util
+import os
+import unittest
+
+_PATH = os.path.join(os.path.dirname(__file__), "..", "om3d_asset_prep", "naming.py")
+_spec = importlib.util.spec_from_file_location("om3d_naming_under_test", _PATH)
+naming = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(naming)
+
+CONV = naming.Convention()
+
+
+class Token(unittest.TestCase):
+    def test_words_are_joined_in_camel_case(self):
+        self.assertEqual(naming.token("crate_lid-01"), "CrateLid01")
+
+    def test_low_and_high_words_are_dropped(self):
+        self.assertEqual(naming.token("lid handle hi"), "LidHandle")
+
+    def test_nothing_usable_gives_empty(self):
+        self.assertEqual(naming.token(" _ "), "")
+
+
+class RoleFromName(unittest.TestCase):
+    def test_a_high_word_anywhere_means_high(self):
+        for name in ("lid handle hi", "Lid_HP", "hi_lid", "crate.highpoly"):
+            with self.subTest(name=name):
+                self.assertEqual(naming.role_from_name(name), "high")
+
+    def test_no_high_word_means_low(self):
+        for name in ("SM_Crate_Lid", "Lid_lp", "Cube"):
+            with self.subTest(name=name):
+                self.assertEqual(naming.role_from_name(name), "low")
+
+    def test_high_inside_a_longer_word_does_not_count(self):
+        self.assertEqual(naming.role_from_name("HighwayBarrier"), "low")
+        self.assertEqual(naming.role_from_name("Chip"), "low")
+
+
+class PartFromName(unittest.TestCase):
+    """The <Part> an old object name turns into. Name Pairs uses the defaults;
+    the Fix renamer passes keep_numbers=True, repeat_asset=False."""
+
+    def test_prefix_and_asset_are_not_repeated(self):
+        self.assertEqual(naming.part_from_name("SM_Crate_Lid", "SM_", "Crate"), "Lid")
+
+    def test_several_words_become_camel_case(self):
+        self.assertEqual(naming.part_from_name("Scale_Viewfinder.014"), "ScaleViewfinder")
+
+    def test_junk_names_give_no_part(self):
+        for name in ("Cylinder.015", "pCube3", "Box001", "Cube"):
+            with self.subTest(name=name):
+                self.assertEqual(naming.part_from_name(name), "")
+
+    def test_role_words_are_dropped(self):
+        self.assertEqual(naming.part_from_name("lid handle hi"), "LidHandle")
+        self.assertEqual(naming.part_from_name("lid_low"), "Lid")
+
+    def test_numbers_are_dropped_by_default(self):
+        self.assertEqual(naming.part_from_name("crate_lid_01", "SM_", "Crate"), "Lid")
+
+    def test_numbers_are_kept_on_request(self):
+        self.assertEqual(
+            naming.part_from_name("crate_lid_01", "SM_", "Crate", keep_numbers=True), "Lid01")
+
+    def test_a_lone_asset_word_is_kept_by_default(self):
+        self.assertEqual(naming.part_from_name("Crate", "SM_", "Crate"), "Crate")
+
+    def test_a_lone_asset_word_is_dropped_on_request(self):
+        self.assertEqual(
+            naming.part_from_name("Crate", "SM_", "Crate", repeat_asset=False), "")
+        self.assertEqual(
+            naming.part_from_name("crate.002", "SM_", "Crate", repeat_asset=False), "")
+
+    def test_fix_renamer_settings_still_strip_prefix_and_asset(self):
+        self.assertEqual(
+            naming.part_from_name("SM_Crate_Lid_Hinge_low", "SM_", "Crate",
+                                  keep_numbers=True, repeat_asset=False), "LidHinge")
+
+
+class TagFromName(unittest.TestCase):
+    def test_words_after_a_generic_first_word(self):
+        self.assertEqual(naming.tag_from_name("Cube.001_screw_01"), "Screw01")
+
+    def test_words_beyond_the_low_name(self):
+        self.assertEqual(
+            naming.tag_from_name("SM_Crate_Lid_high_bolts", "SM_Crate_Lid_low"), "Bolts")
+
+    def test_same_name_as_the_low_gives_no_tag(self):
+        self.assertEqual(naming.tag_from_name("lid.002", "lid"), "")
+
+
+class Numbered(unittest.TestCase):
+    def test_a_free_name_is_used_as_is(self):
+        self.assertEqual(naming.numbered("Lid", lambda n: True), "Lid")
+
+    def test_counts_up_from_02_until_free(self):
+        taken = {"Lid", "Lid02"}
+        self.assertEqual(naming.numbered("Lid", lambda n: n not in taken), "Lid03")
+
+    def test_an_empty_base_gets_a_bare_number(self):
+        self.assertEqual(naming.numbered("", lambda n: n != ""), "02")
+
+
+class SafeName(unittest.TestCase):
+    def test_path_characters_become_underscores(self):
+        self.assertEqual(naming.safe_name("Props/Old:1"), "Props_Old_1")
+        self.assertEqual(naming.safe_name("a\\b|c"), "a_b_c")
+
+    def test_a_name_with_nothing_left_falls_back(self):
+        self.assertEqual(naming.safe_name(".."), "Asset")
+
+
+class SplitLod(unittest.TestCase):
+    def test_lod_suffix_is_split_off(self):
+        self.assertEqual(naming.split_lod("SM_Crate_low_LOD1"), ("SM_Crate_low", 1))
+        self.assertEqual(naming.split_lod("SM_Crate.lod2"), ("SM_Crate", 2))
+
+    def test_no_suffix_is_lod_zero(self):
+        self.assertEqual(naming.split_lod("SM_Crate_low"), ("SM_Crate_low", 0))
+
+
+class ConventionExtras(unittest.TestCase):
+    def test_strip_low_removes_only_a_trailing_low(self):
+        self.assertEqual(CONV.strip_low("SM_Crate_low"), "SM_Crate")
+        self.assertEqual(CONV.strip_low("SM_Crate_high"), "SM_Crate_high")
+        self.assertEqual(CONV.strip_low("SM_low_Crate"), "SM_low_Crate")
+
+    def test_collision_asset_reads_the_asset_from_a_ucx_name(self):
+        self.assertEqual(CONV.collision_asset("UCX_SM_Crate_01"), "Crate")
+        self.assertEqual(CONV.collision_asset("UBX_SM_Barrel_Lid_02"), "Barrel")
+
+    def test_collision_asset_without_the_prefix_is_unknown(self):
+        self.assertIsNone(CONV.collision_asset("UCX_Crate_01"))
+
+    def test_convention_round_trip(self):
+        self.assertEqual(CONV.make("Crate", "Lid", "high", "Bolts"), "SM_Crate_Lid_high_Bolts")
+        self.assertEqual(CONV.parse("SM_Crate_Lid_high_Bolts"),
+                         {"asset": "Crate", "part": "Lid", "role": "high", "tag": "Bolts"})
+        self.assertEqual(CONV.parse("SM_Crate_low"),
+                         {"asset": "Crate", "part": None, "role": "low", "tag": None})
+        self.assertIsNone(CONV.parse("Crate_low"))
+
+
+if __name__ == "__main__":
+    unittest.main()
