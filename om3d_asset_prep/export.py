@@ -187,7 +187,7 @@ def plan(context, objects, conv, s, scene_report=None):
             p.assets.append(job)
             continue
         folder = os.path.join(s.root, _safe_name(asset))
-        stem = conv.prefix + asset
+        stem = conv.prefix + _safe_name(asset)
         lod_levels = sorted({lod for _o, lod in lows})
         game = s.preset == "UNREAL"
         for lod in lod_levels:
