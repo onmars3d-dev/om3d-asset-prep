@@ -433,7 +433,7 @@ class OM3D_OT_scene_prep_fix_issue(bpy.types.Operator):
         base = fix_options(context)
         opt = fixes.only(**ISSUE_FIX[self.key][1])
         opt.tolerance, opt.convention, opt.asset_name = base.tolerance, base.convention, base.asset_name
-        opt.apply_location = base.apply_location
+        opt.apply_location, opt.zero_area = base.apply_location, base.zero_area
         old_names = [o.name for o in objs]
         try:
             rep = fixes.run_fixes(objs, opt)
