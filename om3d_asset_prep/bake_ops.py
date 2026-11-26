@@ -8,11 +8,11 @@ from bpy.app.handlers import persistent
 from . import bake
 
 from . import export_ops
+from . import name_rows
 from . import naming
 from . import scene_checks
 
 SEP = "\n"
-FS = "\x1f"  # field separator inside a line; object names can contain "|"
 
 
 def _conv(context):
@@ -114,10 +114,12 @@ def store_pairs(state, res):
     state.last_run = time.strftime("%H:%M:%S")
 
 
-def run_pairing(context):
+def run_pairing(context, check=True):
+    """Pair the objects in scope and list the result in the panel. check=False skips the
+    per-pair checks (the slow part); only for a caller that pairs again before it returns."""
     state = context.scene.om3d_bake_prep
     objs = scene_checks.gather_objects(context, state.scope)
-    res = bake.find_pairs(objs, _conv(context))
+    res = bake.find_pairs(objs, _conv(context), check=check)
     store_pairs(state, res)
     return res
 
@@ -186,16 +188,17 @@ def _name_plan(context):
     return bake.plan_names(lows, highs, _conv(context), _asset_name(state), state.name_keep)
 
 
-def _plan_lines(plan):
-    lines = []
+def _plan_rows(plan):
+    """The rename plan as rows for the panel. Read the names before apply_names() runs."""
+    rows = []
     for e in plan.entries:
-        lines.append(FS.join(("L", e.low.name, e.new_low, str(len(e.highs)))))
+        rows.append(name_rows.Low(e.low.name, e.new_low, len(e.highs)))
         for m, n in e.highs:
-            note = m.runner_up.name if (m.close_call and m.runner_up) else ""
-            lines.append(FS.join(("H", m.high.name, n, note)))
+            close_to = m.runner_up.name if (m.close_call and m.runner_up) else ""
+            rows.append(name_rows.High(m.high.name, n, close_to))
     for m in plan.unmatched:
-        lines.append(FS.join(("U", m.high.name, m.reason)))
-    return lines
+        rows.append(name_rows.Unmatched(m.high.name, m.reason))
+    return rows
 
 
 def _check_name_cols(state, op):
@@ -236,7 +239,7 @@ class OM3D_OT_bake_name_preview(bpy.types.Operator):
             return {"CANCELLED"}
         t0 = time.perf_counter()
         plan = _name_plan(context)
-        state.name_lines = SEP.join(_plan_lines(plan))
+        state.name_lines = name_rows.encode(_plan_rows(plan))
         state.name_time = "Preview " + time.strftime("%H:%M:%S")
         close = sum(1 for e in plan.entries for m, _n in e.highs if m.close_call)
         self.report({"INFO"}, f"{len(plan.entries)} lows, "
@@ -265,10 +268,10 @@ class OM3D_OT_bake_name_apply(bpy.types.Operator):
         if context.mode != "OBJECT" and context.active_object is not None:
             bpy.ops.object.mode_set(mode="OBJECT")
         plan = _name_plan(context)
-        lines = _plan_lines(plan)
+        rows = _plan_rows(plan)
         n = bake.apply_names(plan)
         # show the result with the new names
-        state.name_lines = SEP.join(lines)
+        state.name_lines = name_rows.encode(rows)
         state.name_time = "Renamed " + time.strftime("%H:%M:%S")
         # pair what was just named, even if the highs' collection is hidden
         objs = list(state.name_low.all_objects) + list(state.name_high.all_objects)
@@ -368,8 +371,9 @@ class OM3D_OT_bake_explode(bpy.types.Operator):
 
     def execute(self, context):
         state = context.scene.om3d_bake_prep
-        res = run_pairing(context)
+        res = run_pairing(context, check=False)   # checked below, once the pairs have moved
         if not res.pairs:
+            run_pairing(context)                  # nothing moves: leave a checked list behind
             self.report({"WARNING"}, "No pairs to explode")
             return {"CANCELLED"}
         objs = [o for p in res.pairs for o in p.lows + p.highs]
@@ -507,51 +511,46 @@ def draw_naming(layout, state):
     r = box.row(align=True)
     r.operator("om3d.bake_name_preview", icon="HIDE_OFF")
     r.operator("om3d.bake_name_apply", icon="SORTALPHA")
-    lines = _split(state.name_lines)
-    if not lines:
+    rows = name_rows.decode(state.name_lines)
+    if not rows:
         return
     renamed = state.name_time.startswith("Renamed")
-    rows = [l.split(FS) for l in lines]
-    rows = [r for r in rows if (len(r) == 4 and r[0] in ("L", "H")) or (len(r) == 3 and r[0] == "U")]
-    low_n = sum(1 for r in rows if r[0] == "L")
-    high_n = sum(1 for r in rows if r[0] == "H")
-    un = [r for r in rows if r[0] == "U"]
-    close = [r for r in rows if r[0] == "H" and r[3]]
+    n = name_rows.counts(rows)
     box.label(text=state.name_time, icon="INFO")
-    box.label(text=f"{low_n} lows, {high_n} highs, {len(un)} unmatched")
-    if close:
-        box.label(text=f"{len(close)} match{'es' if len(close) > 1 else ''} worth a look "
+    box.label(text=f"{n['lows']} lows, {n['highs']} highs, {n['unmatched']} unmatched")
+    if n["close"]:
+        box.label(text=f"{n['close']} match{'es' if n['close'] > 1 else ''} worth a look "
                        f"(still renamed)", icon="QUESTION")
     col = box.column(align=True)
-    for bits in rows:
-        if bits[0] == "L":
+    for row in rows:
+        if isinstance(row, name_rows.Low):
             col.separator()
             r = col.row(align=True)
-            r.label(text=bits[2], icon="MESH_PLANE")
+            r.label(text=row.new, icon="MESH_PLANE")
             if not renamed:
-                col.label(text=f"      was {bits[1]}")
-            if bits[3] == "0":
+                col.label(text=f"      was {row.old}")
+            if row.highs == 0:
                 col.label(text="      no high matched", icon="UNLINKED")
-        elif bits[0] == "H":
+        elif isinstance(row, name_rows.High):
             r = col.row(align=True)
-            r.label(text=f"   {bits[2]}", icon="QUESTION" if bits[3] else "MESH_ICOSPHERE")
-            sel = bits[2] if renamed else bits[1]
+            r.label(text=f"   {row.new}", icon="QUESTION" if row.close_to else "MESH_ICOSPHERE")
             op = r.operator("om3d.bake_select", text="", icon="RESTRICT_SELECT_OFF", emboss=False)
             op.what = "NAME"
-            op.name = sel
+            op.name = row.new if renamed else row.old
             if not renamed:
-                col.label(text=f"         was {bits[1]}")
-            if bits[3]:
-                col.label(text=f"         matched, but also close to {bits[3]}: worth a look")
-    if un:
+                col.label(text=f"         was {row.old}")
+            if row.close_to:
+                col.label(text=f"         matched, but also close to {row.close_to}: worth a look")
+    unmatched = [row for row in rows if isinstance(row, name_rows.Unmatched)]
+    if unmatched:
         col.separator()
         col.label(text="Highs with no low nearby (left as they are)", icon="UNLINKED")
-        for _o, name, why in un:
+        for row in unmatched:
             r = col.row(align=True)
-            r.label(text=f"   {name}: {why}")
+            r.label(text=f"   {row.name}: {row.reason}")
             op = r.operator("om3d.bake_select", text="", icon="RESTRICT_SELECT_OFF", emboss=False)
             op.what = "NAME"
-            op.name = name
+            op.name = row.name
 
 
 def draw_bake(panel, context):
