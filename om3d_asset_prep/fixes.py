@@ -11,7 +11,6 @@ world matrices, and origin changes move the mesh the opposite way.
 Linked (library) data, library overrides and meshes shared by several objects
 are skipped and listed, so nothing outside the chosen objects changes.
 """
-import re
 from dataclasses import dataclass, fields
 
 import bmesh
@@ -432,35 +431,12 @@ def _fix_materials(meshes, opt, rep):
                 bpy.data.materials.remove(m)
 
 
-_ROLE_WORDS = re.compile(r"(?i)^(low|lo|lp|lowpoly|high|hi|hp|highpoly)$")
-_HIGH_WORDS = re.compile(r"(?i)(^|[^a-z])(high|hi|hp|highpoly)([^a-z]|$)")
-
-
-def _token(text):
-    """'crate_lid-01' -> 'CrateLid01'. Words split on anything not a letter or digit."""
-    words = [w for w in re.split(r"[^A-Za-z0-9]+", text) if w and not _ROLE_WORDS.match(w)]
-    return "".join(w[:1].upper() + w[1:] for w in words)
-
-
-def _part_token(base, conv, asset):
-    """<Part> from an old name, without repeating the convention prefix or the asset:
-    'SM_Crate_Lid' with asset Crate -> 'Lid' (not 'SMCrateLid')."""
-    text = base
-    prefix = conv.prefix or ""
-    if prefix and text.lower().startswith(prefix.lower()):
-        text = text[len(prefix):]
-    words = [w for w in re.split(r"[^A-Za-z0-9]+", text) if w and not _ROLE_WORDS.match(w)]
-    if len(words) > 1 and words[0].lower() == asset.lower():
-        words = words[1:]
-    return "".join(w[:1].upper() + w[1:] for w in words)
-
-
 def _asset_for(obj, opt):
     if opt.asset_name:
-        return _token(opt.asset_name) or "Asset"
+        return naming.token(opt.asset_name) or "Asset"
     for col in obj.users_collection:
         if col.name not in ("Collection", "Scene Collection"):
-            t = _token(col.name)
+            t = naming.token(col.name)
             if t:
                 return t
     return "Asset"
@@ -482,20 +458,14 @@ def _fix_names(objects, opt, rep):
             if naming.is_collision_name(base) or conv.matches(base):
                 continue
             asset = _asset_for(obj, opt)
-            role = "high" if _HIGH_WORDS.search(base) else "low"
-            junk = naming.is_junk_name(base)
-            part = "" if junk else _part_token(base, conv, asset)
-            if part.lower() == asset.lower():
-                part = ""
+            role = naming.role_from_name(base)
+            part = naming.part_from_name(base, conv.prefix or "", asset,
+                                         keep_numbers=True, repeat_asset=False)
             if not part:
                 counter[asset] = counter.get(asset, 0) + 1
                 part = f"Part{counter[asset]:02d}"
-            new = conv.make(asset, part, role)
-            n = 2
-            while not free(new, obj.name):
-                new = conv.make(asset, f"{part}{n:02d}", role)
-                n += 1
-            planned[obj.name] = new
+            part = naming.numbered(part, lambda p: free(conv.make(asset, p, role), obj.name))
+            planned[obj.name] = conv.make(asset, part, role)
     if opt.strip_duplicates:
         for obj in meshes:
             cur = planned.get(obj.name, obj.name)

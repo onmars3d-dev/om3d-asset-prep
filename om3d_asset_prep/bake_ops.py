@@ -8,6 +8,7 @@ from bpy.app.handlers import persistent
 from . import bake
 
 from . import export_ops
+from . import naming
 from . import scene_checks
 
 SEP = "\n"
@@ -171,11 +172,10 @@ def clear_on_load(_dummy=None):
 # --------------------------------------------------------------------------
 
 def _asset_name(state):
-    from .fixes import _token
     if state.name_asset.strip():
-        return _token(state.name_asset) or "Asset"
+        return naming.token(state.name_asset) or "Asset"
     if state.name_low is not None:
-        return _token(state.name_low.name) or "Asset"
+        return naming.token(state.name_low.name) or "Asset"
     return "Asset"
 
 

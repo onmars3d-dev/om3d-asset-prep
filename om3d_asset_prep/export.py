@@ -7,7 +7,6 @@ asset to the origin, exports the copies, and deletes them again. Originals whose
 names the copies need are renamed for the moment of export and put back.
 """
 import os
-import re
 import time
 from dataclasses import dataclass, field
 
@@ -20,7 +19,6 @@ from . import naming
 
 TMP_SUFFIX = "__om3d_export_tmp"
 TMP_COLLECTION = "__OM3D_Export_Tmp"
-LOD_RE = re.compile(r"^(?P<base>.+?)[_.]LOD(?P<n>\d+)$", re.IGNORECASE)
 
 PRESET_KEYS = ("UNREAL", "SUBSTANCE", "MARMOSET")
 
@@ -96,20 +94,8 @@ class Plan:
 def _parse(conv, name):
     """(info dict, lod level). Strips .001 and a _LODn suffix before parsing."""
     base = naming.strip_dup_suffix(name)
-    lod = 0
-    m = LOD_RE.match(base)
-    if m:
-        base, lod = m.group("base"), int(m.group("n"))
+    base, lod = naming.split_lod(base)
     return conv.parse(base), lod, base
-
-
-def _collision_target(conv, name):
-    """Asset a UCX_ collision mesh belongs to, from UCX_SM_<Asset>_..."""
-    rest = name[4:]
-    if not rest.startswith(conv.prefix):
-        return None
-    body = rest[len(conv.prefix):]
-    return body.split(conv.sep or "_")[0] or None
 
 
 def tri_count(obj, depsgraph):
@@ -122,17 +108,6 @@ def tri_count(obj, depsgraph):
         return sum(len(p.vertices) - 2 for p in me.polygons)
     finally:
         ev.to_mesh_clear()
-
-
-def strip_low(conv, name):
-    tail = (conv.sep or "_") + (conv.low or "low")
-    return name[:-len(tail)] if name.endswith(tail) else name
-
-
-def _safe_name(name):
-    """A collection name made safe to use as a folder name ('Props/Old' -> 'Props_Old')."""
-    out = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).strip(" .")
-    return out or "Asset"
 
 
 def plan(context, objects, conv, s, scene_report=None):
@@ -151,7 +126,7 @@ def plan(context, objects, conv, s, scene_report=None):
         if naming.is_collision_name(obj.name):
             if s.collision:
                 asset = (obj.users_collection[0].name if s.group_by == "COLLECTION"
-                         and obj.users_collection else _collision_target(conv, obj.name))
+                         and obj.users_collection else conv.collision_asset(obj.name))
                 if asset:
                     bucket(asset)["col"].append(obj)
                 else:
@@ -186,8 +161,9 @@ def plan(context, objects, conv, s, scene_report=None):
                                 if g["high"] else "Nothing to export")
             p.assets.append(job)
             continue
-        folder = os.path.join(s.root, _safe_name(asset))
-        stem = conv.prefix + _safe_name(asset)
+        safe = naming.safe_name(asset)
+        folder = os.path.join(s.root, safe)
+        stem = conv.prefix + safe
         lod_levels = sorted({lod for _o, lod in lows})
         game = s.preset == "UNREAL"
         for lod in lod_levels:
@@ -204,18 +180,17 @@ def plan(context, objects, conv, s, scene_report=None):
             for o in objs:
                 n = naming.strip_dup_suffix(o.name)
                 if lod:
-                    m = LOD_RE.match(n)
-                    n = m.group("base") if m else n
-                    n = (strip_low(conv, n) if s.strip_low else n) + f"{sep}LOD{lod}"
+                    n = naming.split_lod(n)[0]
+                    n = (conv.strip_low(n) if s.strip_low else n) + f"{sep}LOD{lod}"
                 elif s.strip_low:
-                    n = strip_low(conv, n)
+                    n = conv.strip_low(n)
                 f.items.append(Item(o, n))
             if lod == 0 and s.collision:
                 for c in g["col"]:
                     n = naming.strip_dup_suffix(c.name)
                     if s.strip_low:
                         n = n.replace(f"{sep}{conv.low or 'low'}{sep}", sep)
-                        n = strip_low(conv, n)
+                        n = conv.strip_low(n)
                     f.items.append(Item(c, n))
             f.tris = sum(tri_count(i.obj, dg) for i in f.items)
             job.files.append(f)

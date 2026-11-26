@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+- Batch Export, Group By Collection: a collection name with a slash or other path character (`Props/Old`) no longer puts the FBX in a stray subfolder. The file is named `SM_Props_Old.fbx`, matching its folder.
+- The Fix button on a single Collapsed faces issue now uses the Collapsed Face Threshold preference, like the main Fix button.
+- Internal: all naming rules now live in `naming.py`, with tests in `tests/` that run without Blender (`python -m unittest discover -s tests`). No change to the names Rename to Convention, Name Pairs or Batch Export produce.
+
 ## 0.7.1
 - Hard edges, no UV seam now sees hard edges made by Shade Auto Smooth (the Smooth by Angle modifier). Before, those meshes passed the check with 0 hard edges.
 - Overlapping UVs no longer freezes on stacked UVs. A 10,000 face mesh with every face stacked took about 19 seconds; it now takes a fraction of a second.

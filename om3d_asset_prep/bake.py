@@ -323,60 +323,7 @@ def write_bake_groups(scene, pairs, move=False):
 # Name Pairs: match highs to lows by position, then name both to the convention
 # --------------------------------------------------------------------------
 
-import re as _re
-
-_ROLE = _re.compile(r"(?i)^(low|lo|lp|lowpoly|high|hi|hp|highpoly)$")
-_NUM = _re.compile(r"^\d+$")
 SAMPLES = 256
-
-
-def _words(name):
-    return [w for w in _re.split(r"[^A-Za-z0-9]+", naming.strip_dup_suffix(name)) if w]
-
-
-def _camel(words):
-    return "".join(w[:1].upper() + w[1:] for w in words)
-
-
-def part_from_name(name, prefix="", asset=""):
-    """Meaningful part name from an old object name, or '' when it's junk
-    ('Cylinder.015' -> '', 'Scale_Viewfinder.014' -> 'ScaleViewfinder').
-    A leading convention prefix and asset word are dropped, so 'SM_Crate_Lid'
-    with asset Crate gives 'Lid', not 'SMCrateLid'."""
-    if naming.is_junk_name(name):
-        return ""
-    base = naming.strip_dup_suffix(name)
-    if prefix and base.lower().startswith(prefix.lower()):
-        base = base[len(prefix):]
-    words = [w for w in _words(base) if not _ROLE.match(w) and not _NUM.match(w)]
-    if asset and len(words) > 1 and words[0].lower() == asset.lower():
-        words = words[1:]
-    return _camel(words)
-
-
-def tag_from_name(name, low_name=None):
-    """Extra words on a high beyond its base ('Cube.001_screw_01' -> 'Screw01').
-    The base is a generic first word (Cube, pCube...) or the words of its low's name;
-    the numbers right after it (.001, 015) belong to the base too."""
-    words = [w for w in _words(name) if not _ROLE.match(w)]
-    low_words = [w.lower() for w in _words(low_name or "") if not _ROLE.match(w)
-                 and not _NUM.match(w)]
-    if words and (naming.BLENDER_DEFAULTS.match(words[0])
-                  or any(p.match(words[0]) for p in naming.JUNK_PATTERNS)):
-        words = words[1:]
-    else:
-        k = 0
-        while words and k < len(low_words):
-            if _NUM.match(words[0]):
-                words = words[1:]
-            elif words[0].lower() == low_words[k]:
-                words = words[1:]
-                k += 1
-            else:
-                break
-    while words and _NUM.match(words[0]):
-        words = words[1:]
-    return _camel(words)
 
 
 def _eval_mesh_points(obj, depsgraph):
@@ -516,14 +463,12 @@ def plan_names(lows, highs, conv, asset, keep_names=True):
         if keep_names:
             info = conv.parse(naming.strip_dup_suffix(lo.name))
             part = ((info["part"] or info["asset"]) if info
-                    else part_from_name(lo.name, conv.prefix or "", asset))
+                    else naming.part_from_name(lo.name, conv.prefix or "", asset))
         if not part:
             counter[0] += 1
             part = f"Part{counter[0]:02d}"
-        base_part, n = part, 2
-        while not free(conv.make(asset, part, "low")) or not free(conv.make(asset, part, "high")):
-            part = f"{base_part}{n:02d}"
-            n += 1
+        part = naming.numbered(part, lambda p: free(conv.make(asset, p, "low"))
+                               and free(conv.make(asset, p, "high")))
         entry = NameEntry(lo, conv.make(asset, part, "low"))
         used.add(entry.new_low)
         ms = by_low[lo]
@@ -532,7 +477,7 @@ def plan_names(lows, highs, conv, asset, keep_names=True):
             b = world_bounds([m.high])
             d = b[1] - b[0]
             return d.x * d.y * d.z + d.length * 1e-6
-        tags = {m: tag_from_name(m.high.name, lo.name) for m in ms}
+        tags = {m: naming.tag_from_name(m.high.name, lo.name) for m in ms}
         untagged = sorted([m for m in ms if not tags[m]], key=vol, reverse=True)
         tagged = sorted([m for m in ms if tags[m]], key=lambda m: m.high.name)
         order = untagged + tagged
@@ -545,11 +490,8 @@ def plan_names(lows, highs, conv, asset, keep_names=True):
                 if not tag:
                     extra += 1
                     tag = f"{extra:02d}"
-            name = conv.make(asset, part, "high", tag)
-            k = 2
-            while not free(name):
-                name = conv.make(asset, part, "high", f"{tag or ''}{k:02d}")
-                k += 1
+            name = conv.make(asset, part, "high", naming.numbered(
+                tag or "", lambda t: free(conv.make(asset, part, "high", t))))
             used.add(name)
             entry.highs.append((m, name))
         plan.entries.append(entry)
@@ -564,7 +506,7 @@ def _fill_empty_lows(lows, by_low, ratio=3.0):
             continue
         best = None
         for other, ms in by_low.items():
-            untagged = [m for m in ms if not tag_from_name(m.high.name, other.name)]
+            untagged = [m for m in ms if not naming.tag_from_name(m.high.name, other.name)]
             if len(untagged) < 2:
                 continue
             for m in untagged:
