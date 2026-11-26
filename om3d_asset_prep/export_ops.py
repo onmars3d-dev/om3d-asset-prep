@@ -7,7 +7,7 @@ import time
 import bpy
 
 from . import export
-from . import overlay
+from . import report as check_report
 from . import scene_checks
 
 SEP = "\n"
@@ -89,8 +89,7 @@ def do_export(context, objects, s, dry_run, op=None):
         if op:
             op.report({"ERROR"}, msg)
         return [f"ERR {msg}"], False
-    report = overlay.CACHE["report"] if overlay.CACHE["scene"] == context.scene.name else None
-    p = export.plan(context, objects, conv, s, report)
+    p = export.plan(context, objects, conv, s, check_report.current(context.scene))
     if p.errors:
         if op:
             op.report({"ERROR"}, p.errors[0])

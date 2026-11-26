@@ -16,7 +16,8 @@ from . import naming
 from . import operators
 from . import overlay
 from . import scene_checks
-from .operators import issue_rows
+from . import report as check_report
+from .report import issue_rows
 
 
 def _read_version():
@@ -498,6 +499,7 @@ def register():
     bpy.types.Scene.om3d_bake_prep = bpy.props.PointerProperty(type=bake_ops.OM3D_AP_BakeState)
     bpy.types.Scene.om3d_export = bpy.props.PointerProperty(type=export_ops.OM3D_AP_ExportState)
     overlay.register()
+    check_report.register()
     live.register()
     if bake_ops.clear_on_load not in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.append(bake_ops.clear_on_load)
@@ -507,6 +509,7 @@ def unregister():
     if bake_ops.clear_on_load in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.remove(bake_ops.clear_on_load)
     live.unregister()
+    check_report.unregister()
     overlay.unregister()
     del bpy.types.Scene.om3d_export
     del bpy.types.Scene.om3d_bake_prep

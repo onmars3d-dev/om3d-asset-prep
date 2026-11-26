@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Viewport highlight (xView style): problem elements drawn in light green.
 
-The last report and its local-space geometry live in CACHE (memory only).
+It only draws. The check report (report.py) hands it the local-space geometry to
+show; that geometry and the GPU batches built from it live in CACHE (memory only).
 Batches are rebuilt lazily when invalidate() is called: after a check, a live
 refresh, or an eye toggle in the panel.
 """
@@ -10,7 +11,7 @@ import gpu
 from gpu_extras.batch import batch_for_shader
 from mathutils import Vector
 
-CACHE = {"scene": None, "report": None, "geometry": {}, "batches": {}}
+CACHE = {"scene": None, "geometry": {}, "batches": {}}
 
 # Issues that also fill their faces in Vertices style while their row is open
 # (a dot alone doesn't show which face it is; in the mixed view they stay dots).
@@ -71,15 +72,15 @@ def invalidate():
                 area.tag_redraw()
 
 
-def set_report(scene, report, geometry):
+def show(scene, geometry):
+    """Highlight this geometry ({object name: {issue key: elements}}) in this scene."""
     CACHE["scene"] = scene.name
-    CACHE["report"] = report
     CACHE["geometry"] = geometry
     invalidate()
 
 
 def clear():
-    CACHE.update(scene=None, report=None, geometry={}, batches={})
+    CACHE.update(scene=None, geometry={}, batches={})
     invalidate()
 
 
@@ -224,4 +225,4 @@ def unregister():
         bpy.types.SpaceView3D.draw_handler_remove(_handle, "WINDOW")
         _handle = None
     _shader.clear()
-    CACHE.update(scene=None, report=None, geometry={}, batches={})
+    CACHE.update(scene=None, geometry={}, batches={})

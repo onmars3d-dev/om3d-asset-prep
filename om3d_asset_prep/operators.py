@@ -6,50 +6,10 @@ import bmesh
 import bpy
 
 from . import fixes
-from . import overlay
+from . import report as check_report
 from . import scene_checks
 
 SEP = "\n"
-
-
-def store_report(state, report, keep_time=False):
-    """Copy a report dict into the scene's UI state, keeping expand/eye toggles."""
-    flags = {i.key: (i.expanded, i.show_in_viewport) for i in state.issues}
-    state.issues.clear()
-    for key, data in report["issues"].items():
-        item = state.issues.add()
-        item.key = key
-        item.label = data["label"]
-        item.severity = data["severity"]
-        item.level = data["level"]
-        if key in flags:
-            item.expanded, item.show_in_viewport = flags[key]
-        if data["level"] == "FILE":
-            item.object_count = 0
-            item.count = len(data["items"])
-            item.names = SEP.join(data["items"])
-            item.counts = SEP.join("1" for _ in data["items"])
-        else:
-            names = sorted(data["objects"])
-            item.object_count = len(names)
-            item.count = sum(data["objects"].values())
-            item.names = SEP.join(names)
-            item.counts = SEP.join(str(data["objects"][n]) for n in names)
-    state.has_run = True
-    state.objects_checked = report["objects_checked"]
-    state.meshes_checked = report["meshes_checked"]
-    state.summary = scene_checks.summary_line(report)
-    if not keep_time:
-        state.last_run = time.strftime("%H:%M:%S")
-
-
-def issue_rows(item):
-    """[(name, count)] for an issue item."""
-    if not item.names:
-        return []
-    names = item.names.split(SEP)
-    counts = [int(c) for c in item.counts.split(SEP)] if item.counts else [0] * len(names)
-    return list(zip(names, counts))
 
 
 def _find_issue(state, key):
@@ -63,7 +23,7 @@ def _target_objects(context, state, key, object_name):
     item = _find_issue(state, key)
     if item is None:
         return []
-    names = [object_name] if object_name else [n for n, _ in issue_rows(item)]
+    names = [object_name] if object_name else [n for n, _ in check_report.issue_rows(item)]
     objs = []
     for n in names:
         obj = context.scene.objects.get(n)
@@ -95,12 +55,7 @@ class OM3D_OT_scene_prep_check(bpy.types.Operator):
     def execute(self, context):
         state = context.scene.om3d_scene_prep
         scope = state.scope if self.scope == "PANEL" else self.scope
-        objs = scene_checks.gather_objects(context, scope)
-        geometry = {}
-        report = scene_checks.check_objects(objs, scene_checks.options_from_prefs(context),
-                                            geometry_out=geometry)
-        store_report(state, report)
-        overlay.set_report(context.scene, report, geometry)
+        check_report.run(context, scope)
         self.report({"INFO"}, state.summary)
         return {"FINISHED"}
 
@@ -246,23 +201,8 @@ class OM3D_OT_scene_prep_clear(bpy.types.Operator):
         return "Clear the Scene Prep report and the viewport highlight"
 
     def execute(self, context):
-        clear_state(context.scene.om3d_scene_prep, full=self.full)
-        overlay.clear()
+        check_report.clear(context.scene.om3d_scene_prep, full=self.full)
         return {"FINISHED"}
-
-
-def clear_state(state, full=False):
-    state.issues.clear()
-    state.has_run = False
-    state.summary = ""
-    state.last_run = ""
-    if full:
-        state.fix_has_run = False
-        state.fix_lines = state.fix_summary = state.fix_time = ""
-        state.fix_was_preview = False
-        state.show_fix_log = False
-        state.show_legend = False
-        state.mode = "CHECK"
 
 
 def fix_options(context):
@@ -282,16 +222,6 @@ def fix_options(context):
         zero_area=p.zero_area_threshold if p else 1e-10,
         convention=p.convention() if p else None,
     )
-
-
-def _recheck(context):
-    state = context.scene.om3d_scene_prep
-    geometry = {}
-    report = scene_checks.check_objects(scene_checks.gather_objects(context, state.scope),
-                                        scene_checks.options_from_prefs(context),
-                                        geometry_out=geometry)
-    store_report(state, report)
-    overlay.set_report(context.scene, report, geometry)
 
 
 class OM3D_OT_scene_prep_fix(bpy.types.Operator):
@@ -343,7 +273,7 @@ class OM3D_OT_scene_prep_fix(bpy.types.Operator):
         state.fix_has_run = True
         if not self.dry_run:
             context.view_layer.update()
-            _recheck(context)
+            check_report.run(context)
         self.report({"INFO"}, state.fix_summary)
         return {"FINISHED"}
 
@@ -369,10 +299,6 @@ ISSUE_FIX = {
 }
 
 
-def _scope_objects(context):
-    return scene_checks.gather_objects(context, context.scene.om3d_scene_prep.scope)
-
-
 class OM3D_OT_scene_prep_refresh_issue(bpy.types.Operator):
     """Re-check just this issue, without running the whole scene check"""
     bl_idname = "om3d.scene_prep_refresh_issue"
@@ -387,13 +313,7 @@ class OM3D_OT_scene_prep_refresh_issue(bpy.types.Operator):
 
     def execute(self, context):
         state = context.scene.om3d_scene_prep
-        report = overlay.CACHE["report"]
-        if report is None or overlay.CACHE["scene"] != context.scene.name:
-            return bpy.ops.om3d.scene_prep_check()
-        scene_checks.refresh_issue(report, self.key, _scope_objects(context),
-                                   scene_checks.options_from_prefs(context), overlay.CACHE["geometry"])
-        store_report(state, report, keep_time=True)
-        overlay.invalidate()
+        check_report.refresh_issue(context, self.key)
         item = _find_issue(state, self.key)
         self.report({"INFO"}, f"{_label(self.key).capitalize()}: "
                               f"{item.count if item else 0} left")
@@ -428,7 +348,7 @@ class OM3D_OT_scene_prep_fix_issue(bpy.types.Operator):
             return {"CANCELLED"}
         if context.mode != "OBJECT":
             bpy.ops.object.mode_set(mode="OBJECT")
-        names = [n for n, _ in issue_rows(item)] if item.level != "FILE" else []
+        names = [n for n, _ in check_report.issue_rows(item)] if item.level != "FILE" else []
         objs = [context.scene.objects[n] for n in names if n in context.scene.objects]
         base = fix_options(context)
         opt = fixes.only(**ISSUE_FIX[self.key][1])
@@ -446,24 +366,7 @@ class OM3D_OT_scene_prep_fix_issue(bpy.types.Operator):
         state.fix_time = time.strftime("%H:%M:%S")
         state.fix_has_run = True
         context.view_layer.update()
-        report = overlay.CACHE["report"]
-        if report is None or overlay.CACHE["scene"] != context.scene.name:
-            _recheck(context)
-        else:
-            geometry = overlay.CACHE["geometry"]
-            chk = scene_checks.options_from_prefs(context)
-            # like Live: skip the two slow checks on dense meshes and keep their last result
-            chk.skip_heavy_over = scene_checks.LIVE_HEAVY_LIMIT
-            alive = [o for o in objs if fixes._alive(o)]
-            gone = [old for old, o in zip(old_names, objs) if not fixes._alive(o) or o.name != old]
-            scene_checks.forget(report, geometry, gone)  # renamed or deleted objects only
-            meshes = [o for o in alive if o.type == "MESH"]
-            if meshes:
-                scene_checks.refresh_objects(report, meshes, chk, geometry)
-            for key in scene_checks.SCENE_WIDE:
-                scene_checks.refresh_issue(report, key, _scope_objects(context), chk, geometry)
-            store_report(state, report, keep_time=True)
-            overlay.invalidate()
+        check_report.after_fix(context, objs, old_names)
         self.report({"INFO"}, rep.summary())
         return {"FINISHED"}
 

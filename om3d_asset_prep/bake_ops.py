@@ -152,12 +152,12 @@ def has_results(state):
 def clear_on_load(_dummy=None):
     """Opening a file starts Scene Prep, Bake Prep and Batch Export with empty result lists
     (settings like scope, fix options, collections, presets and the export folder are kept)."""
-    from . import operators, overlay
-    overlay.clear()  # the highlight is memory-only; never carry it into another file
+    from . import report as check_report
+    check_report.drop()  # the report is memory-only; never carry it into another file
     for scene in bpy.data.scenes:
         sp = getattr(scene, "om3d_scene_prep", None)
         if sp is not None and (sp.has_run or sp.fix_has_run):
-            operators.clear_state(sp, full=True)
+            check_report.clear_state(sp, full=True)
         st = getattr(scene, "om3d_bake_prep", None)
         if st is not None and has_results(st):
             clear_results(st)
