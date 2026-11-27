@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- Live Update is faster when you only move, rotate or scale an object. A move can't change what is wrong with a mesh, so only the object-level checks (scale, rotation, names) run again and the mesh results are kept. Before, every mesh check ran again after each move.
+- With Live Update off, the green highlight now follows an object you move. Before, it stayed behind at the old position until the next check.
+- The Fix confirm dialogs say what they will change: "Fix 214 visible objects?", "Triangulate n-gons on 3 objects?".
+- **Delete Unused Materials now starts unticked**, and its tooltip says it works on the whole file, not only on the scope. Tick it when you want it.
+- Name Pairs reads its sample points from each high much faster on dense meshes. The matches are the same.
 - Batch Export, Group By Collection: a collection name with a slash or other path character (`Props/Old`) no longer puts the FBX in a stray subfolder. The file is named `SM_Props_Old.fbx`, matching its folder.
 - The Fix button on a single Collapsed faces issue now uses the Collapsed Face Threshold preference, like the main Fix button.
 - Ctrl+Z (and redo) now clears the green highlight. Before, after Fix and then undo, the highlight kept showing the fixed mesh on top of the un-fixed one. Click Check Scene to bring it back.

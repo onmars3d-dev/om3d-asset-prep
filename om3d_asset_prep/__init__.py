@@ -231,8 +231,9 @@ class OM3D_AP_ScenePrepState(bpy.types.PropertyGroup):
         name="Remove Empty Material Slots", default=True,
         description="Remove slots with no material that no faces use")
     fix_purge: bpy.props.BoolProperty(
-        name="Delete Unused Materials", default=True,
-        description="Delete materials nothing uses (fake-user materials are kept)")
+        name="Delete Unused Materials", default=False,
+        description="Delete materials nothing uses, in the whole file and not only in the scope "
+                    "(fake-user materials are kept)")
     fix_strip_dup: bpy.props.BoolProperty(
         name="Strip .001 Suffixes", default=True,
         description="Remove .001 style suffixes when the plain name is free")

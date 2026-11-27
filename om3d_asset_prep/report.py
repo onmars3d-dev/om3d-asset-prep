@@ -10,6 +10,7 @@ The report is memory only. It is dropped when another file is opened and on undo
 because Ctrl+Z rewinds the scene and the panel list but can't rewind this module.
 """
 import time
+from dataclasses import replace
 
 import bpy
 from bpy.app.handlers import persistent
@@ -64,13 +65,21 @@ def run(context, scope=None):
     return rep
 
 
-def refresh_objects(context, objects):
+def refresh_objects(context, objects, moved=()):
     """Re-check a few objects after an edit. Dense meshes skip the two slow checks and keep
-    their last result. Returns False, and does nothing, when there is no report to update."""
+    their last result. `moved` are objects that were only moved, rotated or scaled: their
+    meshes can't have changed, so only the object-level checks run again for them.
+    Returns False, and does nothing, when there is no report to update."""
     rep = current(context.scene)
     if rep is None:
         return False
-    scene_checks.refresh_objects(rep, objects, _quick_options(context), _held["geometry"])
+    opt = _quick_options(context)
+    edited = {o.name for o in objects}
+    moved = [o for o in moved if o.name not in edited]
+    if objects:
+        scene_checks.refresh_objects(rep, objects, opt, _held["geometry"])
+    if moved:
+        scene_checks.refresh_objects(rep, moved, replace(opt, skip_mesh=True), _held["geometry"])
     _publish(context)
     return True
 

@@ -169,6 +169,7 @@ class Options:
     overlap_tolerance: float = 1e-4
     enabled: frozenset = None  # None = every check
     skip_heavy_over: int = 0   # 0 = never skip heavy checks
+    skip_mesh: bool = False    # object-level checks only: the mesh is not read at all
     hard_edges: object = None  # per mesh: indices of hard edges (from split normals)
 
     def on(self, key):
@@ -447,6 +448,9 @@ def check_objects(objects, opt=None, geometry_out=None):
         # mesh-level check is on, e.g. when refreshing a single object-level issue.
         if not need_mesh:
             continue
+        if opt.skip_mesh:
+            skipped[name] = sorted(k for k in ELEMENT_CHECKS if opt.on(k))
+            continue
         me = obj.data
         if me.name not in mesh_cache:
             bm, owned = read_bmesh(obj)
@@ -495,8 +499,8 @@ def refresh_objects(report, objects, opt, geometry):
     names = {o.name for o in objects}
     old_counts = {k: {n: report["issues"][k]["objects"][n] for n in names
                       if n in report["issues"].get(k, {}).get("objects", {})}
-                  for k in HEAVY if k in report["issues"]}
-    old_geom = {n: {k: g for k, g in geometry.get(n, {}).items() if k in HEAVY} for n in names}
+                  for k in ELEMENT_CHECKS if k in report["issues"]}
+    old_geom = {n: dict(geometry.get(n, {})) for n in names}
     for key, data in report["issues"].items():
         if key not in SCENE_WIDE:
             for n in names:
@@ -506,7 +510,8 @@ def refresh_objects(report, objects, opt, geometry):
         if key in SCENE_WIDE:
             continue
         report["issues"].setdefault(key, dict(data, objects={}))["objects"].update(data["objects"])
-    # Dense meshes skipped heavy checks: keep their last result.
+    # Checks that were skipped (heavy ones on a dense mesh, or every mesh check for an
+    # object that only moved) keep their last result.
     for n, keys in sub.get("skipped", {}).items():
         for k in keys:
             if n in old_counts.get(k, {}):

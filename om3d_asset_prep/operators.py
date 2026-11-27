@@ -224,6 +224,36 @@ def fix_options(context):
     )
 
 
+def _confirm(op, context, event, message):
+    """A confirm dialog that says what is about to change."""
+    wm = context.window_manager
+    try:
+        return wm.invoke_confirm(op, event, title=op.bl_label, message=message, confirm_text="Fix")
+    except TypeError:      # Blender < 4.1: no custom text
+        return wm.invoke_confirm(op, event)
+
+
+def fix_target_text(context, scope):
+    """What Fix will act on, for its confirm dialog: 'Fix 214 visible objects?'"""
+    n = len(scene_checks.gather_objects(context, scope))
+    s = "" if n == 1 else "s"
+    if scope == "ALL":
+        return f"Fix all {n} object{s} in the scene?"
+    return f"Fix {n} {'selected' if scope == 'SELECTED' else 'visible'} object{s}?"
+
+
+def issue_target_text(state, key):
+    """What the per-issue Fix will act on: 'Triangulate n-gons on 3 objects?'"""
+    text = ISSUE_FIX.get(key, ("Fix", None))[0]
+    item = _find_issue(state, key)
+    if item is None:
+        return f"{text}?"
+    if item.level == "FILE":
+        return f"{text}: {item.count} in the whole file?"
+    n = item.object_count
+    return f"{text} on {n} object{'' if n == 1 else 's'}?"
+
+
 class OM3D_OT_scene_prep_fix(bpy.types.Operator):
     """Apply the ticked fixes to the objects in scope. One undo step"""
     bl_idname = "om3d.scene_prep_fix"
@@ -249,7 +279,9 @@ class OM3D_OT_scene_prep_fix(bpy.types.Operator):
     def invoke(self, context, event):
         if self.dry_run:
             return self.execute(context)
-        return context.window_manager.invoke_confirm(self, event)
+        state = context.scene.om3d_scene_prep
+        scope = state.scope if self.scope == "PANEL" else self.scope
+        return _confirm(self, context, event, fix_target_text(context, scope))
 
     def execute(self, context):
         if scene_checks.topo_draw_running():
@@ -334,7 +366,7 @@ class OM3D_OT_scene_prep_fix_issue(bpy.types.Operator):
         return f"{text} on the objects listed under this issue. Ctrl+Z undoes it"
 
     def invoke(self, context, event):
-        return context.window_manager.invoke_confirm(self, event)
+        return _confirm(self, context, event, issue_target_text(context.scene.om3d_scene_prep, self.key))
 
     def execute(self, context):
         if self.key not in ISSUE_FIX:

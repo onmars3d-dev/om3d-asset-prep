@@ -9,6 +9,7 @@ so one low can have several highs (_high, _high_bolts, _high_trim).
 from dataclasses import dataclass, field
 
 import bpy
+import numpy as np
 from mathutils import Vector
 
 from . import mesh_checks
@@ -348,9 +349,20 @@ def _world_bvh(obj, depsgraph):
 
 
 def _samples(obj, depsgraph):
-    verts, _p = _eval_mesh_points(obj, depsgraph)
-    step = max(1, len(verts) // SAMPLES)
-    return verts[::step]
+    """About SAMPLES world-space points spread over the evaluated mesh's verts. Reads the
+    coordinates in one call and converts only the ones it keeps, so a million-vert high
+    costs about the same as a small one."""
+    ev = obj.evaluated_get(depsgraph)
+    me = ev.to_mesh()
+    try:
+        n = len(me.vertices)
+        co = np.empty(n * 3, np.float32)
+        me.vertices.foreach_get("co", co)
+    finally:
+        ev.to_mesh_clear()
+    step = max(1, n // SAMPLES)
+    mw = obj.matrix_world
+    return [mw @ Vector(c) for c in co.reshape(-1, 3)[::step].tolist()]
 
 
 def _inside(p, box, pad):

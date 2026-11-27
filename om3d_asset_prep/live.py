@@ -14,7 +14,8 @@ from . import scene_checks
 
 DELAY = 0.35
 
-_dirty = set()
+_dirty = set()   # objects whose mesh changed: every check runs again
+_moved = set()   # objects that only moved: the object-level checks run again
 _last_change = [0.0]
 
 
@@ -29,8 +30,11 @@ def _on_depsgraph(scene, depsgraph):
     for u in depsgraph.updates:
         idb = u.id.original if u.id else None
         if isinstance(idb, bpy.types.Object):
-            if idb.name in watched and (u.is_updated_geometry or u.is_updated_transform):
+            if idb.name in watched and u.is_updated_geometry:
                 _dirty.add(idb.name)
+                hit = True
+            elif idb.name in watched and u.is_updated_transform:
+                _moved.add(idb.name)
                 hit = True
         elif isinstance(idb, bpy.types.Mesh) and u.is_updated_geometry:
             for name in watched:
@@ -51,19 +55,23 @@ def _refresh():
         return wait  # still editing, wait for a pause
     if scene_checks.topo_draw_running():
         _dirty.clear()
+        _moved.clear()
         return None
     context = bpy.context
     scene = context.scene
     state = getattr(scene, "om3d_scene_prep", None)
     if state is None or check_report.current(scene) is None:
         _dirty.clear()
+        _moved.clear()
         return None
     objs = [scene.objects[n] for n in _dirty if n in scene.objects]
+    moved = [scene.objects[n] for n in _moved - _dirty if n in scene.objects]
     _dirty.clear()
-    if not objs:
+    _moved.clear()
+    if not objs and not moved:
         return None
     try:
-        check_report.refresh_objects(context, objs)
+        check_report.refresh_objects(context, objs, moved)
     except Exception as exc:
         print("OM3D Asset Prep: live refresh failed:", exc)
     return None
@@ -80,3 +88,4 @@ def unregister():
     if bpy.app.timers.is_registered(_refresh):
         bpy.app.timers.unregister(_refresh)
     _dirty.clear()
+    _moved.clear()

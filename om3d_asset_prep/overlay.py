@@ -118,6 +118,17 @@ def _visible_names(context):
     return frozenset(out)
 
 
+def placement(scene, names):
+    """Where the named objects are right now. The batches hold world positions, so they
+    are rebuilt whenever this changes: an object moved, was hidden, or came back."""
+    out = []
+    for name in sorted(names):
+        obj = scene.objects.get(name)
+        if obj is not None:
+            out.append((name, tuple(tuple(row) for row in obj.matrix_world)))
+    return tuple(out)
+
+
 def _build(context, state, visible):
     shown = shown_keys(state)
     opened = {i.key for i in state.issues if i.expanded}
@@ -158,12 +169,13 @@ def _draw():
     if (state is None or not state.show_overlay or not CACHE["geometry"]
             or CACHE["scene"] != scene.name):
         return
-    # one cache entry per viewport, rebuilt when what that viewport shows changes
+    # one cache entry per viewport, rebuilt when what that viewport shows changes or moves
     visible = _visible_names(context)
+    where = placement(scene, visible)
     key = context.space_data.as_pointer()
     entry = CACHE["batches"].get(key)
-    if entry is None or entry[0] != visible:
-        entry = (visible, _build(context, state, visible))
+    if entry is None or entry[0] != where:
+        entry = (where, _build(context, state, visible))
         CACHE["batches"][key] = entry
     batches = entry[1]
     if not batches:
