@@ -7,6 +7,7 @@ Pairing keys off the naming convention Scene Prep enforces:
 so one low can have several highs (_high, _high_bolts, _high_trim).
 """
 import hashlib
+import math
 from dataclasses import dataclass, field
 
 import bpy
@@ -523,11 +524,6 @@ def _samples(obj, depsgraph):
     return [mw @ Vector(c) for c in co.reshape(-1, 3)[::step].tolist()]
 
 
-def _inside(p, box, pad):
-    lo, hi = box
-    return all(lo[i] - pad <= p[i] <= hi[i] + pad for i in range(3))
-
-
 @dataclass(eq=False)
 class Match:
     high: object
@@ -536,7 +532,38 @@ class Match:
     runner_up: object = None
     close_call: bool = False
     reason: str = ""
-    scores: dict = field(default_factory=dict)  # low -> median distance
+    scores: dict = field(default_factory=dict)  # low -> median distance, for the best and what comes near it
+
+
+NEAR = 3.0   # a low this many times as far away as the best one can still be of interest
+
+
+def _scores(pts, info, boxes, diags, reach):
+    """[(median distance from the points to its surface, diagonal, low)], the nearest low first.
+    Leaves out lows that are further away than reach, or more than NEAR times as far as the nearest."""
+    p, middle = np.array(pts), len(pts) // 2
+    gap = np.maximum(np.maximum(boxes[:, 0] - p.max(axis=0), p.min(axis=0) - boxes[:, 1]), 0.0)
+    near = np.flatnonzero(np.linalg.norm(gap, axis=1) <= np.maximum(reach, diags * 0.2))
+    if not len(near):
+        return []
+    info, boxes, diags = [info[i] for i in near], boxes[near], diags[near]
+    outside = np.maximum(np.maximum(boxes[:, :1] - p, p - boxes[:, 1:]), 0.0)     # low x point x axis
+    least = np.partition(np.linalg.norm(outside, axis=2), middle, axis=1)[:, middle]    # no surface is nearer than its box
+    holds = (outside.max(axis=2) <= diags[:, None] * 0.1).sum(axis=1) >= len(pts) * 0.5
+    if holds.any():
+        least[~holds] = np.inf
+    scored = []
+    for i in np.lexsort((diags, least)):
+        if least[i] > reach:
+            break
+        lo, diag, tree = info[i]
+        hits = [tree.find_nearest(q, reach) for q in pts]
+        dist = sorted(math.inf if hit[0] is None else hit[3] for hit in hits)[middle]
+        if dist < math.inf:
+            scored.append((dist, diag, lo))
+            best = min(scored, key=lambda s: s[:2])
+            reach = min(reach, max(best[0] * NEAR, best[1] * 1e-4 + best[0] * 1.25, 1e-8))
+    return sorted(scored, key=lambda s: s[:2])
 
 
 def match_highs(lows, highs):
@@ -544,13 +571,15 @@ def match_highs(lows, highs):
     Candidates are lows whose (padded) box holds at least half the high's sample verts;
     the score is the median distance from those verts to the low's surface."""
     dg = bpy.context.evaluated_depsgraph_get()
-    info = []
+    info, boxes = [], []
     for lo in lows:
         b = world_bounds([lo])
         tree = _world_bvh(lo, dg) if b is not None else None
         if tree is None:
             continue
-        info.append((lo, b, (b[1] - b[0]).length, tree))
+        info.append((lo, (b[1] - b[0]).length, tree))
+        boxes.append((b[0][:], b[1][:]))
+    boxes, diags = np.array(boxes), np.array([diag for _lo, diag, _tree in info])
     out = []
     for h in highs:
         m = Match(h)
@@ -560,29 +589,16 @@ def match_highs(lows, highs):
             m.reason = "no geometry"
             out.append(m)
             continue
-        hdiag = (hb[1] - hb[0]).length
-        cands = [x for x in info
-                 if sum(_inside(p, x[1], x[2] * 0.1) for p in pts) >= len(pts) * 0.5]
-        if not cands:
-            cands = info
-        scored = []
-        for lo, _b, ldiag, tree in cands:
-            ds = []
-            for p in pts:
-                hit = tree.find_nearest(p)
-                ds.append(hit[3] if hit[0] is not None else 1e30)
-            ds.sort()
-            scored.append((ds[len(ds) // 2], ldiag, lo))
-        scored.sort(key=lambda s: (s[0], s[1]))
-        m.scores = {lo: d for d, _ld, lo in scored}
-        if not scored:
+        if not info:
             m.reason = "no lows to match"
             out.append(m)
             continue
-        best = scored[0]
-        if best[0] > max(hdiag, best[1] * 0.05) * 0.5:
+        hdiag = (hb[1] - hb[0]).length
+        scored = _scores(pts, info, boxes, diags, reach=max(hdiag, diags.max() * 0.05) * 0.5 * NEAR)
+        m.scores = {lo: d for d, _ld, lo in scored}
+        best = scored[0] if scored else None
+        if best is None or best[0] > max(hdiag, best[1] * 0.05) * 0.5:
             m.reason = "no low close enough"
-            m.dist = best[0]
             out.append(m)
             continue
         m.low, m.dist = best[2], best[0]
@@ -709,7 +725,7 @@ def _name_highs(entry, matches, conv, asset, part, free, used):
         entry.highs.append((m, name))
 
 
-def _fill_empty_lows(lows, by_low, conv, ratio=3.0):
+def _fill_empty_lows(lows, by_low, conv, ratio=NEAR):
     """A low left with no high takes an extra (untagged) high from a low that has two or
     more, when that high sits nearly as close to it. Marked as a close call to review."""
     for lo in lows:

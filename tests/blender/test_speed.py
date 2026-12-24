@@ -13,6 +13,7 @@ import bpy
 from mathutils import Matrix
 
 import helpers
+from om3d_asset_prep import bake
 from om3d_asset_prep import live
 from om3d_asset_prep import mesh_checks
 from om3d_asset_prep import overlay
@@ -307,6 +308,70 @@ class OverlappingUVs(unittest.TestCase):
             found = mesh_checks._overlapping(tris, self.EPS)
             self.assertLess(time.perf_counter() - start, 1.5)
             self.assertEqual(len(found), len(tris) * share)
+
+
+class NamePairs(helpers.SceneTest):
+    """Finding the low that each high sits on. An asset can have hundreds of parts."""
+
+    def parts(self, n, apart=3.0, beside=0.0, seed=1):
+        """n lows and highs in a square, the highs a little uneven and moved by beside."""
+        rng, lows, highs = random.Random(seed), [], []
+        for i in range(n):
+            loc = [(i % 12) * apart, (i // 12) * apart, rng.random()]
+            size = rng.uniform(0.6, 1.4)
+            for objs, cuts, x in ((lows, 1, 0.0), (highs, 3, beside)):
+                me = bpy.data.meshes.new("Part")
+                bm = bmesh.new()
+                bmesh.ops.create_icosphere(bm, subdivisions=cuts, radius=size)
+                bm.to_mesh(me)
+                bm.free()
+                objs.append(helpers.add_object("Part", me))
+                objs[-1].location = loc[0] + x, loc[1], loc[2]
+        helpers.update()
+        return lows, highs
+
+    def timed(self, lows, highs):
+        start = time.perf_counter()
+        matches = bake.match_highs(lows, highs)
+        self.assertLess(time.perf_counter() - start, 1.5)
+        return [m.low for m in matches]
+
+    def test_an_asset_with_many_parts(self):
+        lows, highs = self.parts(200)
+        self.assertEqual(self.timed(lows, highs), lows)
+
+    def test_highs_that_stand_beside_their_lows(self):
+        lows, highs = self.parts(200, beside=500.0)
+        self.assertEqual(self.timed(lows, highs), [None] * 200)
+
+    def test_the_same_as_measuring_to_every_low(self):
+        """The nearest low, and every other one that is at most three times as far."""
+        for seed, apart in ((1, 0.5), (2, 1.0), (3, 2.0)):
+            lows, highs = self.parts(30, apart, seed=seed)
+            for m in bake.match_highs(lows, highs):
+                far = self.far(lows, m.high)
+                nearest = min(far.values())
+                self.assertAlmostEqual(m.scores[m.low], nearest, 5)
+                self.assertAlmostEqual(far[m.low], nearest, 5)
+                for low, dist in far.items():
+                    if dist < nearest * 2.99:
+                        self.assertAlmostEqual(m.scores[low], dist, 5)
+
+    @staticmethod
+    def far(lows, high):
+        """{low: median distance from the high's sample points to its surface}, among the lows
+        that have half of the points in their box, a bit of room around it included."""
+        dg = bpy.context.evaluated_depsgraph_get()
+        pts = bake._samples(high, dg)
+        out, held = {}, set()
+        for low in lows:
+            tree = bake._world_bvh(low, dg)
+            out[low] = sorted(tree.find_nearest(p)[3] for p in pts)[len(pts) // 2]
+            lo, hi = bake.world_bounds([low])
+            pad = (hi - lo).length * 0.1
+            if sum(all(lo[i] - pad <= p[i] <= hi[i] + pad for i in range(3)) for p in pts) * 2 >= len(pts):
+                held.add(low)
+        return {low: dist for low, dist in out.items() if low in held or not held}
 
 
 class OverlapCounts(helpers.SceneTest):

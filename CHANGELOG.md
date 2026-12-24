@@ -59,7 +59,7 @@
 - With Live Update off, the green highlight now follows an object you move. Before, it stayed behind at the old position until the next check.
 - The Fix confirm dialogs say what they will change: "Fix 214 visible objects?", "Triangulate n-gons on 3 objects?".
 - **Delete Unused Materials now starts unticked**, and its tooltip says it works on the whole file, not only on the scope. Tick it when you want it.
-- Name Pairs reads its sample points from each high much faster on dense meshes. The matches are the same.
+- Name Pairs is much faster on dense meshes and on assets with many parts. 300 lows and 300 highs took half a minute, now they take less than a second. The matches are the same.
 - Batch Export, Group By Collection: a collection name with a slash or other path character (`Props/Old`) no longer puts the FBX in a stray subfolder. The file is named `SM_Props_Old.fbx`, matching its folder.
 - The Fix button on a single Collapsed faces issue now uses the Collapsed Face Threshold preference, like the main Fix button.
 - Ctrl+Z and redo bring the green highlight back as it was, together with the issue list, and Live goes on from there. Before, after Fix and then undo, the highlight kept showing the fixed mesh on top of the un-fixed one.
