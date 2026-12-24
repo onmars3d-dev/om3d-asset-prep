@@ -20,6 +20,7 @@ from mathutils import Matrix, Vector
 from . import custom_normals
 from . import mesh_checks
 from . import naming
+from . import turned_off
 
 STEPS = (
     ("hierarchy", "Hierarchy"),
@@ -177,9 +178,11 @@ def _constrained(obj):
     return any(not c.mute and c.influence > 0 for c in obj.constraints)
 
 
-def _why_held(obj):
+def _why_held(obj, lost):
     """Why something else than obj's own values and its parent's transform decides where obj
     or a child is, or ''. New values would then move it."""
+    if obj in lost:
+        return turned_off.REASON
     if _constrained(obj):
         return "has constraints"
     if obj.parent is not None and obj.parent_type.startswith("VERTEX"):
@@ -290,7 +293,7 @@ def _edit_bmesh(me, fn):
 # steps
 # --------------------------------------------------------------------------
 
-def _fix_hierarchy(objects, opt, rep):
+def _fix_hierarchy(objects, opt, rep, lost):
     if opt.remove_empty_parents:
         empties = {o for o in objects if o.type == "EMPTY" and o.children}
         empties |= {o.parent for o in objects if o.parent is not None and o.parent.type == "EMPTY"}
@@ -319,6 +322,9 @@ def _fix_hierarchy(objects, opt, rep):
             if e.constraints:
                 rep.skip("hierarchy", f"{e.name} (has constraints)")
                 continue
+            if e in lost:
+                rep.skip("hierarchy", f"{e.name} ({turned_off.REASON})")
+                continue
             held = next((c for c in e.children if _constrained(c)), None)
             if held is not None:
                 rep.skip("hierarchy", f"{e.name} (its child {held.name} has constraints)")
@@ -342,8 +348,9 @@ def _fix_hierarchy(objects, opt, rep):
                 if _follows_animation(o):
                     rep.skip("hierarchy", f"{o.name} (follows an animated parent)")
                     continue
-                if _constrained(o):
-                    rep.skip("hierarchy", f"{o.name} (has constraints)")
+                if o in lost or _constrained(o):
+                    why = turned_off.REASON if o in lost else "has constraints"
+                    rep.skip("hierarchy", f"{o.name} ({why})")
                     continue
                 if _skewed(o.matrix_world):
                     rep.skip("hierarchy", f"{o.name} (skewed by the uneven scale of a parent)")
@@ -434,7 +441,7 @@ def _fix_mesh(meshes, opt, rep):
             rep.change("mesh", f"{obj.name}: " + ", ".join(notes))
 
 
-def _fix_transforms(meshes, opt, rep):
+def _fix_transforms(meshes, opt, rep, lost):
     if not opt.transforms:
         return
     eps = 1e-6
@@ -449,7 +456,7 @@ def _fix_transforms(meshes, opt, rep):
             continue
         if not _single_user_mesh(obj, rep, "transforms"):
             continue
-        why = _why_animated(obj) or _why_held(obj)
+        why = _why_animated(obj) or _why_held(obj, lost)
         if why:
             rep.skip("transforms", f"{obj.name} ({why})")
             continue
@@ -487,7 +494,7 @@ def _fix_transforms(meshes, opt, rep):
         _set_world_keep_children(obj, new_world)
 
 
-def _fix_origins(meshes, opt, rep):
+def _fix_origins(meshes, opt, rep, lost):
     if opt.origin == "KEEP":
         return
     import numpy as np
@@ -517,7 +524,7 @@ def _fix_origins(meshes, opt, rep):
         local = mw.inverted() @ target
         if local.length < 1e-6:
             continue
-        why = _why_animated(obj) or _why_held(obj)
+        why = _why_animated(obj) or _why_held(obj, lost)
         if why:
             rep.skip("origins", f"{obj.name} ({why})")
             continue
@@ -666,12 +673,13 @@ def run_fixes(objects, opt, dry_run=False):
     """Apply (or with dry_run, plan) the chosen fixes. Returns a Report."""
     rep = Report(dry_run)
     objects = [o for o in objects if o is not None]
-    _fix_hierarchy(objects, opt, rep)
+    lost = turned_off.refresh(bpy.context)
+    _fix_hierarchy(objects, opt, rep, lost)
     alive = objects if dry_run else [o for o in objects if _alive(o)]
     meshes = [o for o in alive if o.type == "MESH"]
     _fix_mesh(meshes, opt, rep)
-    _fix_transforms(meshes, opt, rep)
-    _fix_origins(meshes, opt, rep)
+    _fix_transforms(meshes, opt, rep, lost)
+    _fix_origins(meshes, opt, rep, lost)
     _fix_materials(meshes, opt, rep)
     _fix_names(alive, opt, rep)
     return rep

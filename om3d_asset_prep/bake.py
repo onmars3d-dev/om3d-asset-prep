@@ -14,6 +14,7 @@ from mathutils import Vector
 
 from . import mesh_checks
 from . import naming
+from . import turned_off
 
 STACKED_PROP = "om3d_stacked_uvs"     # on a low: its overlapping UVs are on purpose
 EXPLODE_PROP = "om3d_explode_offset"  # world offset added by Explode, removed by Reset
@@ -210,7 +211,7 @@ def explode(pairs, axis="X", gap=None):
     Every moved object records its own world offset, so Reset is exact even when an
     object is parented to an object from another pair."""
     i = AXES[axis]
-    bpy.context.view_layer.update()  # fresh world matrices before reading them
+    lost = turned_off.refresh(bpy.context)  # fresh world matrices before reading them
     boxes = []
     for p in pairs:
         objs = p.lows + p.highs
@@ -231,7 +232,7 @@ def explode(pairs, axis="X", gap=None):
         delta[i] = cursor - b0[i]
         if abs(delta[i]) > 1e-9:
             for o in objs:
-                if o in targets:
+                if o in targets or o in lost:
                     continue
                 mw = o.matrix_world.copy()
                 mw.translation += delta
@@ -261,10 +262,10 @@ def explode(pairs, axis="X", gap=None):
 
 def reset_explode(objects):
     """Undo Explode on these objects. Returns how many moved back."""
-    bpy.context.view_layer.update()
+    lost = turned_off.refresh(bpy.context)
     targets = {}
     for o in objects:
-        if EXPLODE_PROP in o:
+        if EXPLODE_PROP in o and o not in lost:
             mw = o.matrix_world.copy()
             mw.translation -= _offset(o)
             targets[o] = mw

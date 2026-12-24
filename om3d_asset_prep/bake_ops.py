@@ -11,6 +11,7 @@ from . import export_ops
 from . import name_rows
 from . import naming
 from . import scene_checks
+from . import turned_off
 
 SEP = "\n"
 
@@ -119,6 +120,7 @@ def run_pairing(context, check=True):
     per-pair checks (the slow part); only for a caller that pairs again before it returns."""
     state = context.scene.om3d_bake_prep
     objs = scene_checks.gather_objects(context, state.scope)
+    turned_off.refresh(context)
     res = bake.find_pairs(objs, _conv(context), check=check)
     store_pairs(state, res)
     return res
@@ -185,6 +187,7 @@ def _name_plan(context):
     state = context.scene.om3d_bake_prep
     lows = list(state.name_low.all_objects)
     highs = list(state.name_high.all_objects)
+    turned_off.refresh(context)
     return bake.plan_names(lows, highs, _conv(context), _asset_name(state), state.name_keep)
 
 
