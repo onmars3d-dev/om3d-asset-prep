@@ -128,6 +128,16 @@ class OneToleranceForEveryScale(CheckTest):
         helpers.add_object("SM_Big_low", small.data)   # here the gap is 5 mm
         self.assertEqual(self.check().get("overlapping_verts"), ["SM_Small_low"])
 
+    def test_an_object_that_is_off_in_a_reopened_file(self):
+        """Blender forgets its scale until it is on again."""
+        self.plate("SM_Plate_low", 100).hide_viewport = True
+        path = self.path("scene.blend")
+        bpy.ops.wm.save_as_mainfile(filepath=path)
+        bpy.ops.wm.open_mainfile(filepath=path)
+        self.scene = bpy.context.scene
+        self.prep = self.scene.om3d_scene_prep
+        self.assertEqual(self.check().get("overlapping_verts"), ["SM_Plate_low"])
+
     def test_small_faces_of_a_mesh_scaled_up(self):
         """A face of half a square millimetre is no collapsed face, whatever the mesh's units."""
         me = bpy.data.meshes.new("SM_Small_low")

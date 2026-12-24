@@ -17,6 +17,7 @@ from bpy.app.handlers import persistent
 
 from . import overlay
 from . import scene_checks
+from . import turned_off
 
 SEP = "\n"
 
@@ -72,7 +73,7 @@ def run(context, scope=None):
     wm.progress_begin(0, 100)   # a percentage at the mouse pointer
     try:
         rep = scene_checks.check_objects(
-            scene_checks.gather_objects(context, scope or state.scope),
+            _scope_objects(context, scope or state.scope),
             scene_checks.options_from_prefs(context), geometry_out=geometry,
             progress=wm.progress_update)
     finally:
@@ -176,8 +177,9 @@ def _alive(obj):
         return False
 
 
-def _scope_objects(context):
-    return scene_checks.gather_objects(context, context.scene.om3d_scene_prep.scope)
+def _scope_objects(context, scope=None):
+    turned_off.refresh(context)   # the size of an object decides which gaps in it count
+    return scene_checks.gather_objects(context, scope or context.scene.om3d_scene_prep.scope)
 
 
 def _quick_options(context):
