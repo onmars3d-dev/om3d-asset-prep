@@ -393,7 +393,11 @@ def _fix_mesh(meshes, opt, rep):
                     changed = True
             if opt.merge_by_distance:
                 before = len(bm.verts)
-                bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=tol)
+                # the ones in the same place first: what very short edges join after that stays
+                bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=tol * mesh_checks.SAME_PLACE)
+                verts = mesh_checks.overlapping_verts(bm, tol).get("verts")
+                if verts:
+                    bmesh.ops.remove_doubles(bm, verts=verts, dist=tol)
                 merged = before - len(bm.verts)
                 if merged:
                     notes.append(f"merged {merged} overlapping verts")

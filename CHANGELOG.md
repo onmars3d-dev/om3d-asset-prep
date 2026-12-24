@@ -33,6 +33,8 @@
 - Merge Extra Highs keeps a high without a material apart from the others. Before, it came out with the first material of another high, so in a bake with IDs from material color the body got the color of its bolts. Its faces now have a material called `NoMaterial` in the FBX.
 - Check Scene leaves the UVs of Unreal collision meshes alone (`UCX_`, `UBX_` and so on). Before, each one was listed as an error for having no UV map, a plain box was listed for hard edges without a UV seam, and Batch Export repeated the warning.
 - Reset Preset sticks when you restart Blender. Before, Blender didn't save it on exit, so your old preset settings were back the next time. In Blender 4.5 the same happened to settings you changed in the panel.
+- Merge by Distance no longer collapses thin bevels and other very short edges. It merges what the Overlapping verts check lists.
+- Overlapping verts no longer lists the rows of a thin bevel, and now does list two verts in the same place when an edge joins them. The check also no longer freezes on a mesh with a dense part that was scaled to nothing: 10,000 verts took about 20 seconds.
 - Live Update is faster when you only move, rotate or scale an object. A move can't change what is wrong with a mesh, so only the object-level checks (scale, rotation, names) run again and the mesh results are kept. Before, every mesh check ran again after each move.
 - With Live Update off, the green highlight now follows an object you move. Before, it stayed behind at the old position until the next check.
 - The Fix confirm dialogs say what they will change: "Fix 214 visible objects?", "Triangulate n-gons on 3 objects?".

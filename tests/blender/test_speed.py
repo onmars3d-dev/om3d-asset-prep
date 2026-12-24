@@ -5,10 +5,12 @@ import time
 import timeit
 import types
 
+import bmesh
 import bpy
 
 import helpers
 from om3d_asset_prep import live
+from om3d_asset_prep import mesh_checks
 from om3d_asset_prep import overlay
 from om3d_asset_prep import report
 
@@ -118,3 +120,22 @@ class HighlightRedraw(helpers.SceneTest):
         obj.hide_set(True)
         helpers.update()
         self.assertEqual(len(self.redraw()), 2)
+
+
+class OverlappingVerts(helpers.SceneTest):
+    def check_time(self, scale):
+        bm = bmesh.new()
+        self.addCleanup(bm.free)
+        bmesh.ops.create_grid(bm, x_segments=60, y_segments=60, size=1)
+        for v in bm.verts:
+            v.co *= scale
+        bm.verts.new((5, 0, 0))
+        start = time.perf_counter()
+        found = mesh_checks.overlapping_verts(bm)
+        return time.perf_counter() - start, len(found["verts"])
+
+    def test_a_part_scaled_to_nothing_is_as_fast_as_the_same_part_at_full_size(self):
+        full, none = self.check_time(1)
+        collapsed, listed = self.check_time(0)
+        self.assertEqual((none, listed), (0, 61 * 61))
+        self.assertLess(collapsed, full * 20)

@@ -81,9 +81,9 @@ HELP = {
     "ngons": "Faces with more than 4 sides. They triangulate unpredictably in engine and in bakes.",
     "loose_geometry": "Verts or edges that aren't part of any face. Invisible, but they still "
                       "export and throw off bounds and pivots.",
-    "overlapping_verts": "Verts on top of each other that aren't joined by an edge or merged. "
-                         "Causes open seams and shading breaks. The distance shrinks on small "
-                         "objects so fine detail isn't flagged. Merge by distance fixes it.",
+    "overlapping_verts": "Verts on top of each other that aren't merged. Causes open seams and "
+                         "shading breaks. Very short edges, like a thin bevel, don't count, and "
+                         "the distance shrinks on small objects. Merge by distance fixes it.",
     "tverts": "A vert sitting in the middle of a straight side of a face, or touching an edge "
               "it isn't connected to. Leaves cracks and bad shading.",
     "uv_overlap": "UV faces overlapping other faces with the same material on the active UV map "

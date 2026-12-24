@@ -398,8 +398,12 @@ def overlapping_faces(bm, tol=1e-4, min_share=0.01):
     return {"faces": list(hit)}
 
 
+SAME_PLACE = 0.1   # share of the tolerance: verts this close are in one place, edge or not
+
+
 def overlapping_verts(bm, tol=1e-4):
-    """Verts sitting on top of each other without being merged."""
+    """Verts sitting on top of each other without being merged. Verts joined by very short edges,
+    like the rows of a thin bevel, are real detail, unless the edge has next to no length."""
     verts = list(bm.verts)
     if len(verts) < 2:
         return {}
@@ -407,14 +411,26 @@ def overlapping_verts(bm, tol=1e-4):
     for i, v in enumerate(verts):
         kd.insert(v.co, i)
     kd.balance()
+    same_place = {v for e in bm.edges if e.calc_length() <= tol * SAME_PLACE for v in e.verts}
     hit = []
-    for i, v in enumerate(verts):
-        linked = {e.other_vert(v) for e in v.link_edges}
-        for _co, j, _dist in kd.find_range(v.co, tol):
-            # verts joined by an edge are a short edge, not an unwelded duplicate
-            if j != i and verts[j] not in linked:
-                hit.append(v)
-                break
+    for v in verts:
+        if v not in same_place:
+            near = kd.find_range(v.co, tol)
+            if len(near) < 2:
+                continue
+            # leave out v itself and what its short edges lead to
+            near = {verts[j] for _co, j, _dist in near} - {v}
+            todo = [v]
+            while todo:
+                at = todo.pop()
+                for e in at.link_edges:
+                    w = e.other_vert(at)
+                    if w in near:
+                        near.remove(w)
+                        todo.append(w)
+            if not near:
+                continue
+        hit.append(v)
     return {"verts": hit}
 
 
