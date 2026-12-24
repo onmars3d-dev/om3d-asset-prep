@@ -691,9 +691,10 @@ def _fix_origins(meshes, opt, rep, layout):
         else:
             c = (lo + hi) / 2.0
             target = Vector((c[0], c[1], lo[2] if opt.origin == "BOTTOM" else c[2]))
-        local = layout.world(obj).inverted() @ target   # where the steps before leave the origin
-        if local.length < 1e-6:
-            continue
+        now = layout.world(obj)   # where the steps before leave the origin
+        if (target - now.translation).length <= 1e-6 * max(np.abs(lo).max(), np.abs(hi).max()):
+            continue   # it is there already, apart from rounding
+        local = now.inverted() @ target
         why = _why_animated(obj, layout) or _why_held(obj, layout)
         if why:
             rep.skip("origins", f"{obj.name} ({why})")

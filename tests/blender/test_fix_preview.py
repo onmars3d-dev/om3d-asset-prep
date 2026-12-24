@@ -131,7 +131,7 @@ class ApplyLocation(PreviewTest):
                    fix_transforms=True, fix_origin="BOUNDS")
 
 
-class OriginAfterACleanup(PreviewTest):
+class Origins(PreviewTest):
     """Fix sets the origin after the mesh cleanup, so a loose vert that goes doesn't count."""
 
     CLEANUP = "Mesh cleanup: SM_A_low: deleted 1 loose verts/edges"
@@ -152,3 +152,14 @@ class OriginAfterACleanup(PreviewTest):
     def test_the_origin_is_right_without_the_loose_vert(self):
         self.crate(0)
         self.check([self.CLEANUP], fix_loose=True, fix_origin="BOUNDS")
+
+    def test_an_origin_that_was_just_set_is_not_listed_again(self):
+        """Far from the world origin, or in centimetres, it is off by a rounding."""
+        for scale, loc in ((1, (70, 30, 8)), (0.01, (3, 2, 1))):
+            with self.subTest(scale=scale):
+                helpers.empty_scene(self)
+                obj = helpers.cube("SM_A_low", loc, size=1.7 / scale)
+                obj.scale, obj.rotation_euler = (scale,) * 3, (0.3, 0.2, 1.1)
+                self.check(["Origins: SM_A_low: origin to bottom center"], fix_origin="BOTTOM")
+                bpy.ops.om3d.scene_prep_fix(dry_run=True)
+                self.assertEqual(self.prep.fix_summary, "Nothing to change")
