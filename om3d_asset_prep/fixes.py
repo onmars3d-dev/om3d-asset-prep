@@ -453,13 +453,15 @@ def _fix_mesh(meshes, opt, rep):
 
         def work(bm):
             changed = False
-            tol = mesh_checks.scaled_tolerance(bm, opt.tolerance)
+            scale = mesh_checks.mesh_scale(obj)   # both thresholds are sizes in the scene
+            tol = mesh_checks.scaled_tolerance(bm, opt.tolerance / scale)
+            zero_area = opt.zero_area / scale ** 2
             if opt.dissolve_degenerate:
-                bad = [f for f in bm.faces if f.calc_area() <= opt.zero_area]
+                bad = [f for f in bm.faces if f.calc_area() <= zero_area]
                 if bad:
                     edges = list({e for f in bad for e in f.edges})
                     bmesh.ops.dissolve_degenerate(bm, dist=tol, edges=edges)
-                    left = [f for f in bm.faces if f.calc_area() <= opt.zero_area]
+                    left = [f for f in bm.faces if f.calc_area() <= zero_area]
                     if left:
                         bmesh.ops.delete(bm, geom=left, context="FACES_ONLY")
                     notes.append(f"removed {len(bad)} collapsed faces")

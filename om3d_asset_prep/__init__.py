@@ -71,7 +71,7 @@ class OM3D_AP_Preferences(bpy.types.AddonPreferences):
         description="Treat Cube, Plane, Cylinder and friends as junk names")
     zero_area_threshold: bpy.props.FloatProperty(
         name="Collapsed Face Threshold", default=1e-10, min=0.0, precision=12,
-        description="Faces at or below this area (local units squared) count as collapsed")
+        description="Faces at or below this area in the scene, in square metres, count as collapsed")
     overlap_tolerance: bpy.props.FloatProperty(
         name="Overlap Tolerance", default=0.0001, min=0.0, precision=5, unit="LENGTH",
         description="Distance used by overlapping verts, overlapping faces and T-vert checks")

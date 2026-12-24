@@ -59,6 +59,8 @@
 - Explode checks each pair once instead of twice, so it takes about half as long on lows with many UV faces.
 - Ctrl+Z after a fix brings the issue list back as it was. Before, Check Scene, Find Pairs, the Name Pairs preview and the exports added no undo step, so one Ctrl+Z emptied their lists too.
 - The highlight has the colour of its swatch. Before, it was drawn lighter: orange came out yellow.
+- Overlapping verts and faces, T-verts and collapsed faces are found at the same size whatever the object's scale, and Fix uses the same rule. Before, verts on top of each other went unnoticed on meshes imported in centimetres (scale 0.01), and on meshes with a scale of 100 small faces counted as collapsed, so Fix could remove them.
+- In Edit Mode, Hard edges, no UV seam leaves out edges between flat shaded faces that lie in one plane, as it does in Object Mode.
 - The issue list and the Dry Run buttons use the space of a normal-width sidebar better: counts are no longer cut off and nearly all issue names fit.
 - Internal: tests that need Blender live in `tests/blender/`. Its `run_blender_tests.py` says how to run them.
 - Internal: the Name Pairs result list is written and read in one place (`name_rows.py`), with tests.

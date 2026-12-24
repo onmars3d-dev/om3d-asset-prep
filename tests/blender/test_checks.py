@@ -98,3 +98,71 @@ class CollisionMeshes(CheckTest):
         box.data.uv_layers.remove(box.data.uv_layers[0])
         self.check()
         self.assertEqual([line for line in self.export(dry_run=True) if "UV" in line], [])
+
+
+class OneToleranceForEveryScale(CheckTest):
+    """Overlap Tolerance is a distance in the scene. An import in centimetres has numbers a
+    hundred times bigger in the mesh and 0.01 as the object's scale."""
+
+    GAP = 0.00005   # half the default tolerance
+
+    def plate(self, name, unit):
+        """Two quads side by side, their middle verts GAP metres apart."""
+        me = bpy.data.meshes.new(name)
+        me.from_pydata([(x * unit, y * unit, 0) for x, y in (
+            (0, 0), (1, 0), (1, 1), (0, 1), (1 + self.GAP, 0), (2, 0), (2, 1), (1 + self.GAP, 1))],
+            [], [(0, 1, 2, 3), (4, 5, 6, 7)])
+        me.uv_layers.new()
+        obj = helpers.add_object(name, me)
+        obj.scale = [1 / unit] * 3
+        return obj
+
+    def test_overlapping_verts(self):
+        for name, unit in (("SM_Metres_low", 1), ("SM_Centimetres_low", 100), ("SM_Km_low", 0.01)):
+            self.plate(name, unit)
+        self.assertEqual(sorted(self.check()["overlapping_verts"]),
+                         ["SM_Centimetres_low", "SM_Km_low", "SM_Metres_low"])
+
+    def test_one_mesh_at_two_scales(self):
+        small = self.plate("SM_Small_low", 100)
+        helpers.add_object("SM_Big_low", small.data)   # here the gap is 5 mm
+        self.assertEqual(self.check().get("overlapping_verts"), ["SM_Small_low"])
+
+    def test_small_faces_of_a_mesh_scaled_up(self):
+        """A face of half a square millimetre is no collapsed face, whatever the mesh's units."""
+        me = bpy.data.meshes.new("SM_Small_low")
+        me.from_pydata([(0, 0, 0), (0.00001, 0, 0), (0, 0.00001, 0), (0.01, 0.01, 0)], [], [(0, 1, 2), (1, 3, 2)])
+        me.uv_layers.new()
+        helpers.add_object("SM_Small_low", me).scale = (100, 100, 100)
+        self.assertNotIn("zero_area", self.check())
+        self.fix_only(fix_degenerate=True)
+        self.assertEqual(len(me.polygons), 2)
+
+
+class HardEdgesInEditMode(CheckTest):
+    """In Edit Mode the shading can't be read from the mesh, so sharp marks and flat faces are."""
+
+    def listed(self, obj, mode):
+        self.scene.view_layers[0].objects.active = obj
+        bpy.ops.object.mode_set(mode=mode)
+        return "hard_no_seam" in self.check()
+
+    def one_uv_island(self, name, build):
+        obj = helpers.bm_object(name, build)
+        for uv, loop in zip(obj.data.uv_layers[0].uv, obj.data.loops):
+            uv.vector = obj.data.vertices[loop.vertex_index].co.xy
+        return obj
+
+    def test_flat_shaded_faces_in_one_plane(self):
+        plate = self.one_uv_island("SM_Plate_low", lambda bm: bmesh.ops.create_grid(
+            bm, x_segments=3, y_segments=3, size=1))
+        self.assertFalse(any(p.use_smooth for p in plate.data.polygons))
+        self.assertEqual([self.listed(plate, "OBJECT"), self.listed(plate, "EDIT")], [False, False])
+
+    def test_flat_shaded_faces_at_an_angle(self):
+        def roof(bm):
+            bmesh.ops.create_grid(bm, x_segments=2, y_segments=1, size=1)
+            for v in bm.verts:
+                v.co.z = -abs(v.co.x)
+        roof = self.one_uv_island("SM_Roof_low", roof)
+        self.assertEqual([self.listed(roof, "OBJECT"), self.listed(roof, "EDIT")], [True, True])

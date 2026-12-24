@@ -219,7 +219,6 @@ def wait_for_retopo_draw(op):
     return False
 
 
-HARD_DOT = 0.999  # corner normals closer than ~2.5 degrees count as one smooth normal
 
 
 def hard_edge_indices(me):
@@ -254,7 +253,7 @@ def hard_edge_indices(me):
     a2 = np.where(same[:, None], normals[r2], normals[nxt[r2]])
     b2 = np.where(same[:, None], normals[nxt[r2]], normals[r2])
     d = np.minimum((a1 * a2).sum(1), (b1 * b2).sum(1))
-    return frozenset(int(i) for i in uniq[two][d < HARD_DOT])
+    return frozenset(int(i) for i in uniq[two][d < mesh_checks.HARD_DOT])
 
 
 def _shading_mesh(obj):
@@ -277,9 +276,15 @@ def _shading_mesh(obj):
 
 
 def mesh_options(obj, opt):
-    """Options for one object's mesh: adds its hard edges when that check is on.
+    """Options for one object's mesh: the two thresholds, sizes in the scene, in the mesh's
+    own units, and its hard edges when that check is on.
     In Edit Mode the mesh data can be stale, so the check falls back to sharp/flat flags."""
-    if not opt.on("hard_no_seam") or obj.type != "MESH" or obj.mode == "EDIT":
+    if obj.type != "MESH":
+        return opt
+    scale = mesh_checks.mesh_scale(obj)
+    opt = replace(opt, overlap_tolerance=opt.overlap_tolerance / scale,
+                  zero_area_threshold=opt.zero_area_threshold / scale ** 2)
+    if not opt.on("hard_no_seam") or obj.mode == "EDIT":
         return opt
     try:
         return replace(opt, hard_edges=hard_edge_indices(_shading_mesh(obj)))
@@ -470,7 +475,7 @@ def check_objects(objects, opt=None, geometry_out=None, progress=None):
                 if n:
                     add(key, name, n)
 
-        # Geometry, once per mesh datablock (instances share results). Skipped when no
+        # Geometry, once per mesh datablock and scale (instances share results). Skipped when no
         # mesh-level check is on, e.g. when refreshing a single object-level issue.
         if not need_mesh:
             continue
@@ -478,7 +483,7 @@ def check_objects(objects, opt=None, geometry_out=None, progress=None):
             skipped[name] = sorted(k for k in ELEMENT_CHECKS if own.on(k))
             continue
         me = obj.data
-        cached = (me.name, collision)
+        cached = (me.name, collision, round(mesh_checks.mesh_scale(obj), 6))
         if cached not in mesh_cache:
             bm, owned = read_bmesh(obj)
             try:

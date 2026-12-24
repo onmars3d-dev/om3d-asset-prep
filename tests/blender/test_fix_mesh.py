@@ -64,3 +64,12 @@ class MergeByDistance(helpers.SceneTest):
                        [range(6)])
         self.assertEqual(self.listed(), 2)
         self.assert_after_fix(me, 5, 1)
+
+    def test_a_mesh_in_centimetres(self):
+        """The tolerance is a distance in the scene, so the object's scale counts."""
+        near = 100 + 100 * self.THIN
+        me = self.mesh([(0, 0, 0), (100, 0, 0), (0, 100, 0), (near, 0, 0), (100, 100, 0), (0, 100, 0)],
+                       [(0, 1, 2), (3, 4, 5)])
+        bpy.data.objects["SM_A_low"].scale = (0.01, 0.01, 0.01)
+        self.assertEqual(self.listed(), 4)
+        self.assert_after_fix(me, 4, 2)

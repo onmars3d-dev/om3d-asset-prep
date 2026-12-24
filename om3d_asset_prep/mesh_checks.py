@@ -271,11 +271,14 @@ def _uv_split(e, uv):
     return any((x[uv].uv - y[uv].uv).length > 1e-5 for x, y in pairs)
 
 
+HARD_DOT = 0.999   # normals closer than about 2.5 degrees count as one smooth normal
+
+
 def hard_edges_without_uv_seam(bm, hard=None):
     """Hard (split-normal) edges where the UVs aren't split. A normal map bake needs a UV
     seam on every hard edge, or the hard edge shows up as a visible line.
     hard: edge indices that are hard (from custom split normals). Without it, an edge is
-    hard when it's marked sharp or either face is flat shaded."""
+    hard when it's marked sharp, or when a flat shaded face meets one at another angle."""
     uv = bm.loops.layers.uv.active
     if uv is None:
         return {}
@@ -286,7 +289,8 @@ def hard_edges_without_uv_seam(bm, hard=None):
         edges = [bm.edges[i] for i in hard]
     else:
         edges = [e for e in bm.edges if len(e.link_faces) == 2 and
-                 (not e.smooth or not e.link_faces[0].smooth or not e.link_faces[1].smooth)]
+                 (not e.smooth or not all(f.smooth for f in e.link_faces)
+                  and e.link_faces[0].normal.dot(e.link_faces[1].normal) < HARD_DOT)]
     return {"edges": [e for e in edges if len(e.link_loops) == 2 and not _uv_split(e, uv)]}
 
 
@@ -484,6 +488,12 @@ def tverts(bm, tol=1e-4, angle_eps=0.01):
                     found[v] = None
                     break
     return {"verts": list(found)}
+
+
+def mesh_scale(obj):
+    """How much bigger the mesh is in the scene than in its own numbers: 0.01 for an import
+    in centimetres. The largest axis counts."""
+    return max(abs(s) for s in obj.matrix_world.to_scale()) or 1.0
 
 
 def scaled_tolerance(bm, tol, ratio=1e-4):
