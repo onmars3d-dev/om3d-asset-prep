@@ -374,26 +374,28 @@ def _mesh_copy(obj, depsgraph, offset, triangulate=False):
     return me
 
 
-def _join(meshes, name):
-    """One mesh from several, keeping each face's material."""
+def _join(meshes, name, blank):
+    """One mesh from several, keeping each face's material. Faces without one get blank when
+    others do have a material: the FBX exporter would give them the first one it finds."""
     mats = []
     bm = bmesh.new()
     for me in meshes:
         before = len(bm.faces)
         remap = []
-        for m in me.materials:
+        for m in list(me.materials) or [None]:
             if m not in mats:
                 mats.append(m)
             remap.append(mats.index(m))
         bm.from_mesh(me)
         bm.faces.ensure_lookup_table()
         for f in bm.faces[before:]:
-            f.material_index = remap[f.material_index] if f.material_index < len(remap) else 0
+            f.material_index = remap[min(f.material_index, len(remap) - 1)]
+    used = {f.material_index for f in bm.faces}
     out = bpy.data.meshes.new(name)
     bm.to_mesh(out)
     bm.free()
-    for m in mats:
-        out.materials.append(m)
+    for i, m in enumerate(mats):
+        out.materials.append(blank if m is None and i in used and any(mats) else m)
     return out
 
 
@@ -421,10 +423,11 @@ def run(context, p, s):
         bpy.ops.object.mode_set(mode="OBJECT")
     tmp_col = bpy.data.collections.new(TMP_COLLECTION)
     scene.collection.children.link(tmp_col)
+    blank = bpy.data.materials.new("NoMaterial")
     try:
         for job in p.assets:
             for f in job.files:
-                results.append(_write(context, dg, tmp_col, job, f, s))
+                results.append(_write(context, dg, tmp_col, job, f, s, blank))
     finally:
         for o in list(tmp_col.objects):
             me = o.data
@@ -432,6 +435,7 @@ def run(context, p, s):
             if me and me.users == 0:
                 bpy.data.meshes.remove(me)
         bpy.data.collections.remove(tmp_col)
+        bpy.data.materials.remove(blank)
         vl.update()
         for o in all_objs:
             try:
@@ -447,7 +451,7 @@ def run(context, p, s):
     return results
 
 
-def _write(context, dg, tmp_col, job, f, s):
+def _write(context, dg, tmp_col, job, f, s, blank):
     renamed = []
     temps = []
     try:
@@ -463,7 +467,7 @@ def _write(context, dg, tmp_col, job, f, s):
         for name, objs in wanted:
             meshes = [_mesh_copy(o, dg, job.pivot, s.triangulate) for o in objs]
             if len(meshes) > 1:
-                me = _join(meshes, name)
+                me = _join(meshes, name, blank)
                 for m in meshes:
                     bpy.data.meshes.remove(m)
             else:

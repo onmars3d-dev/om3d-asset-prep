@@ -88,6 +88,58 @@ class LinkedObjects(helpers.SceneTest):
         self.assertEqual(list(helpers.import_fbx(self.path("Lib/SM_Lib_low.fbx"))), ["SM_Lib_low"])
 
 
+class MergedHighs(helpers.SceneTest):
+    """Merge Extra Highs joins a low's highs into one mesh. Each keeps its own materials."""
+
+    def merged(self, materials):
+        """The exported high. materials: one list of names per high, None for an empty slot."""
+        helpers.empty_scene(self)
+        helpers.cube("SM_Box_low")
+        for i, names in enumerate(materials):
+            high = helpers.cube("SM_Box_high" + (f"_Bolts{i}" if i else ""), (0, 0, 3 * i))
+            for name in names:
+                high.data.materials.append(name and (bpy.data.materials.get(name)
+                                                     or bpy.data.materials.new(name)))
+        self.export("MARMOSET", preset_settings={"triangulate": False})
+        (obj,) = helpers.import_fbx(self.path("Box/SM_Box_high.fbx")).values()
+        return obj
+
+    def faces_by_material(self, materials):
+        """{material: number of faces} in the exported high."""
+        obj = self.merged(materials)
+        count = {}
+        for poly in obj.data.polygons:
+            mat = obj.data.materials[poly.material_index] if obj.data.materials else None
+            name = mat.name.split(".")[0] if mat else None
+            count[name] = count.get(name, 0) + 1
+        return count
+
+    def test_a_high_without_a_material_does_not_take_that_of_another(self):
+        for materials in ([[], ["Steel"]], [["Steel"], []], [[], ["Steel", "Gold"], []]):
+            with self.subTest(materials=materials):
+                count = self.faces_by_material(materials)
+                self.assertEqual((count["Steel"], count["NoMaterial"]),
+                                 (6, 6 * materials.count([])))
+
+    def test_the_stand_in_material_does_not_stay_in_the_file(self):
+        helpers.cube("SM_Box_low")
+        helpers.cube("SM_Box_high")
+        helpers.cube("SM_Box_high_Bolts").data.materials.append(bpy.data.materials.new("Steel"))
+        self.export("MARMOSET")
+        self.assertEqual([m.name for m in bpy.data.materials], ["Steel"])
+
+    def test_an_empty_slot_that_no_face_uses_adds_no_material(self):
+        slots = self.merged([["Steel", None], ["Gold"]]).data.materials
+        self.assertEqual(sorted(m.name.split(".")[0] for m in slots), ["Gold", "Steel"])
+
+    def test_highs_without_any_material_stay_without(self):
+        self.assertEqual(self.faces_by_material([[], []]), {None: 12})
+
+    def test_a_shared_material_stays_one_material(self):
+        self.assertEqual(self.faces_by_material([["Steel"], ["Steel"], ["Gold"]]),
+                         {"Steel": 12, "Gold": 6})
+
+
 class ObjectMaterials(helpers.SceneTest):
     """Material slots set to Object instead of Data."""
 

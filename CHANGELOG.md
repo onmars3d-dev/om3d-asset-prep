@@ -30,6 +30,7 @@
 - Explode leaves a pair where it is when one of its objects has constraints, is animated, is a library override or has a scale of 0, and names the object. The other pairs line up beside it. Before, such an object could end up somewhere else after Reset, or after you saved the exploded file and opened it again.
 - Rename to Convention and Name Pairs keep names with accents readable: `Kühlschrank` becomes `Kuhlschrank` and `Größe` becomes `Grosse`. Before, the letter was thrown away and the word was split there (`KHlschrank`). Names in other scripts still become part numbers. The new names differ from what 0.7.1 gave.
 - Name Pairs leaves a one-piece prop alone when it already fits the convention. Before, `SM_Crate_low` became `SM_Crate_Crate_low`.
+- Merge Extra Highs keeps a high without a material apart from the others. Before, it came out with the first material of another high, so in a bake with IDs from material color the body got the color of its bolts. Its faces now have a material called `NoMaterial` in the FBX.
 - Live Update is faster when you only move, rotate or scale an object. A move can't change what is wrong with a mesh, so only the object-level checks (scale, rotation, names) run again and the mesh results are kept. Before, every mesh check ran again after each move.
 - With Live Update off, the green highlight now follows an object you move. Before, it stayed behind at the old position until the next check.
 - The Fix confirm dialogs say what they will change: "Fix 214 visible objects?", "Triangulate n-gons on 3 objects?".
