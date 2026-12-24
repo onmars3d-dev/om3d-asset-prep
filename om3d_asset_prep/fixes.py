@@ -559,6 +559,16 @@ def _asset_for(obj, opt):
     return "Asset"
 
 
+def _part(conv, name, asset):
+    """(<Part> for an old name, whole). whole is True when the object is named just like
+    its asset, so it needs no part: 'Crate_low' in Crate -> SM_Crate_low."""
+    part = naming.part_from_name(name, conv.prefix or "", asset, keep_numbers=True,
+                                 repeat_asset=False)
+    whole = not part and bool(naming.part_from_name(name, conv.prefix or "", asset,
+                                                    keep_numbers=True))
+    return part, whole
+
+
 def _fix_names(objects, opt, rep):
     conv = opt.convention or naming.Convention()
     taken = set(bpy.data.objects.keys())
@@ -570,20 +580,36 @@ def _fix_names(objects, opt, rep):
     meshes = [o for o in objects if o.type == "MESH" and not _linked(o)]
     if opt.rename:
         counter = {}
-        for obj in meshes:
+        # lows first, so a high can see which parts have a low
+        for obj in sorted(meshes, key=lambda o: naming.role_from_name(o.name) == "high"):
             base, lod = naming.split_lod(naming.strip_dup_suffix(obj.name))
             if naming.is_collision_name(base) or conv.matches(base):
                 continue
             tail = f"{conv.sep or '_'}LOD{lod}" if lod else ""
             asset = _asset_for(obj, opt)
             role = naming.role_from_name(base)
-            part = naming.part_from_name(base, conv.prefix or "", asset,
-                                         keep_numbers=True, repeat_asset=False)
-            if not part:
-                counter[asset] = counter.get(asset, 0) + 1
-                part = f"Part{counter[asset]:02d}"
-            part = naming.numbered(part, lambda p: free(conv.make(asset, p, role) + tail, obj.name))
-            planned[obj.name] = conv.make(asset, part, role) + tail
+            part, whole = _part(conv, base, asset)
+            tag = ""
+            low = conv.make(asset, part, "low")
+            if role == "high" and low not in taken and low not in planned.values():
+                # no low has all these words: the ones after 'high' may be a tag
+                head, tag = naming.split_high(base)
+                if tag:
+                    head_part, head_whole = _part(conv, head, asset)
+                    if head_part or head_whole:
+                        part, whole = head_part, head_whole
+                    else:
+                        tag = ""
+            if tag:
+                tag = naming.numbered(
+                    tag, lambda t: free(conv.make(asset, part, role, t) + tail, obj.name))
+            elif not (whole and free(conv.make(asset, None, role) + tail, obj.name)):
+                if not part:
+                    counter[asset] = counter.get(asset, 0) + 1
+                    part = f"Part{counter[asset]:02d}"
+                part = naming.numbered(
+                    part, lambda p: free(conv.make(asset, p, role) + tail, obj.name))
+            planned[obj.name] = conv.make(asset, part, role, tag) + tail
     if opt.strip_duplicates:
         for obj in meshes:
             cur = planned.get(obj.name, obj.name)

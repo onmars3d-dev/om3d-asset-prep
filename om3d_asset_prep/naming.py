@@ -38,7 +38,7 @@ BLENDER_DEFAULTS = re.compile(
 
 # Words artists use for low and high poly, whatever the convention's own suffixes are.
 _ROLE_WORD = re.compile(r"(?i)^(low|lo|lp|lowpoly|high|hi|hp|highpoly)$")
-_HIGH_WORD = re.compile(r"(?i)(^|[^a-z])(high|hi|hp|highpoly)([^a-z]|$)")
+_HIGH_WORD = re.compile(r"(?i)(?<![a-z])(highpoly|high|hi|hp)(?![a-z])")
 _NUMBER = re.compile(r"^\d+$")
 _LOD = re.compile(r"^(?P<base>.+?)[_.]LOD(?P<n>\d+)$", re.IGNORECASE)
 _UNSAFE_ON_DISK = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
@@ -81,6 +81,14 @@ def role_from_name(name):
     return "high" if _HIGH_WORD.search(name) else "low"
 
 
+def split_high(name):
+    """(name up to its last high-poly word, the words after it as a tag):
+    'lid_high_bolts' -> ('lid_high', 'Bolts'). A number alone is not a tag: 'lid_high_01'."""
+    ends = [m.end() for m in _HIGH_WORD.finditer(name)]
+    tag = token(name[ends[-1]:]) if ends else ""
+    return (name, "") if not tag or _NUMBER.match(tag) else (name[:ends[-1]], tag)
+
+
 def part_from_name(name, prefix="", asset="", keep_numbers=False, repeat_asset=True):
     """<Part> from an old object name, or '' when the name says nothing useful.
 
@@ -92,7 +100,8 @@ def part_from_name(name, prefix="", asset="", keep_numbers=False, repeat_asset=T
       keep_numbers  'crate_lid_01' -> 'Lid01' when True (Fix > Rename), 'Lid' when
                     False (Name Pairs, which numbers duplicates itself).
       repeat_asset  an object named just like its asset ('Crate') gives 'Crate' when
-                    True (Name Pairs) and '' when False (Fix > Rename).
+                    True (Name Pairs) and '' when False (Fix > Rename, which then uses
+                    the asset name without a part: SM_Crate_low).
     """
     if is_junk_name(name):
         return ""

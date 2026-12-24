@@ -98,6 +98,23 @@ class TagFromName(unittest.TestCase):
         self.assertEqual(naming.tag_from_name("lid.002", "lid"), "")
 
 
+class SplitHigh(unittest.TestCase):
+    """Where the tag starts in the name of an extra high."""
+
+    def test_words_after_the_high_word_are_the_tag(self):
+        self.assertEqual(naming.split_high("SM_Crate_Lid_Left_high_bolts"),
+                         ("SM_Crate_Lid_Left_high", "Bolts"))
+        self.assertEqual(naming.split_high("lid hp big screws"), ("lid hp", "BigScrews"))
+
+    def test_the_last_high_word_counts(self):
+        self.assertEqual(naming.split_high("hi_lid_high_trim"), ("hi_lid_high", "Trim"))
+
+    def test_no_words_after_it_means_no_tag(self):
+        for name in ("lid handle hi", "lid_high_01", "crate.highpoly", "lid_low", "Highway"):
+            with self.subTest(name=name):
+                self.assertEqual(naming.split_high(name), (name, ""))
+
+
 class Numbered(unittest.TestCase):
     def test_a_free_name_is_used_as_is(self):
         self.assertEqual(naming.numbered("Lid", lambda n: True), "Lid")
