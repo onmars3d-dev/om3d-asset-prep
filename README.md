@@ -78,7 +78,7 @@ Exports one FBX per asset into `<folder>/<Asset>/`, grouped by the `<Asset>` par
 | Marmoset | Y forward, Z up | `SM_<Asset>_low.fbx` and `SM_<Asset>_high.fbx`, triangulated |
 
 - Every preset setting can be edited in the panel and is saved in the add-on preferences. Reset Preset puts the defaults back.
-- Group By Collection takes meshes with any name. One with `high`, `hi`, `hp` or `highpoly` as a word in its name counts as a high, so the Unreal preset leaves it out and lists it.
+- Group By Collection names the file after the collection. `Crate` and `SM_Crate` both give `Crate/SM_Crate.fbx`. The meshes in it can have any name. One with `high`, `hi`, `hp` or `highpoly` as a word in its name counts as a high, so the Unreal preset leaves it out and lists it.
 - Each asset is moved to the world origin (bottom center by default) for the export only.
 - Dry Run lists every file with mesh and triangle counts, the objects it skipped and why, and any Scene Prep warnings for the exported objects. A real export also writes `om3d_export_log.txt`.
 - Your scene is never changed. The export works on temporary copies with modifiers applied and deletes them afterwards.

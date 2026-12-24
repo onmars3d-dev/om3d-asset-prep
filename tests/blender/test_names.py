@@ -84,6 +84,32 @@ class RenamedPairs(RenameTest):
                          {"Crate": "SM_Crate_low", "Crate.001": "SM_Crate_Part01_low"})
 
 
+class PrefixInTheAssetName(RenameTest):
+    """A collection called SM_Crate, or SM_Crate typed as the asset, is the asset Crate."""
+
+    def test_rename_to_convention(self):
+        self.assertEqual(self.rename(["lid", "SM_Crate_Body"], collection="SM_Crate"),
+                         {"lid": "SM_Crate_Lid_low", "SM_Crate_Body": "SM_Crate_Body_low"})
+
+    def test_rename_to_convention_with_a_typed_asset(self):
+        self.prep.fix_asset_name = "SM_Crate"
+        self.assertEqual(self.rename(["lid"], collection="Props"), {"lid": "SM_Crate_Lid_low"})
+
+    def test_name_pairs(self):
+        st = self.scene.om3d_bake_prep
+        st.name_low, st.name_high = helpers.add_collection("SM_Crate_low"), helpers.add_collection("SM_Crate_high")
+        for typed in ("", "SM_Crate"):
+            with self.subTest(typed=typed):
+                st.name_asset = typed
+                low = helpers.cube("lid", col=st.name_low)
+                high = helpers.cube("lid_hp", col=st.name_high)
+                helpers.update()
+                bpy.ops.om3d.bake_name_apply()
+                self.assertEqual((low.name, high.name), ("SM_Crate_Lid_low", "SM_Crate_Lid_high"))
+                for obj in (low, high):
+                    bpy.data.objects.remove(obj)
+
+
 class RenameAfterBakeGroups(helpers.SceneTest):
     """Make Bake Groups puts an object in a second collection, named after its pair."""
 

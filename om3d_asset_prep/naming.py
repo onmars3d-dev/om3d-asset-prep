@@ -76,6 +76,15 @@ def is_junk_name(name, include_blender_defaults=True):
     return include_blender_defaults and bool(BLENDER_DEFAULTS.match(base))
 
 
+def without_prefix(name, prefix):
+    """'SM_Crate' -> 'Crate' with the prefix SM_. A prefix without a separator at its end doesn't
+    cut a word that only starts with the same letters: with SM, 'Smoke' stays 'Smoke'."""
+    rest = name[len(prefix):]
+    if not name.lower().startswith(prefix.lower()) or prefix[-1:].isalnum() and rest[:1].islower():
+        return name
+    return rest
+
+
 def _words(text):
     return [w for w in re.split(r"[^A-Za-z0-9]+", without_accents(text)) if w]
 
@@ -119,9 +128,7 @@ def part_from_name(name, prefix="", asset="", keep_numbers=False, repeat_asset=T
     """
     if is_junk_name(name):
         return ""
-    base = strip_dup_suffix(name)
-    if prefix and base.lower().startswith(prefix.lower()):
-        base = base[len(prefix):]
+    base = without_prefix(strip_dup_suffix(name), prefix)
     words = [w for w in _words(base) if not _ROLE_WORD.match(w)
              and (keep_numbers or not _NUMBER.match(w))]
     if asset and len(words) > 1 and words[0].lower() == asset.lower():
@@ -222,6 +229,10 @@ class Convention:
             if role == "high" and tag:
                 bits.append(tag)
         return self.prefix + sep.join(bits)
+
+    def asset_token(self, text):
+        """<Asset> from the name of a collection or from what was typed: 'SM_crate_low' -> 'Crate'."""
+        return token(without_prefix(text, self.prefix))
 
     def strip_low(self, name):
         """'SM_Crate_low' -> 'SM_Crate'. Other names come back unchanged."""

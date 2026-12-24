@@ -9,7 +9,6 @@ from . import bake
 
 from . import export_ops
 from . import name_rows
-from . import naming
 from . import scene_checks
 from . import turned_off
 
@@ -178,11 +177,11 @@ def clear_on_load(_dummy=None):
 # Name Pairs helpers
 # --------------------------------------------------------------------------
 
-def _asset_name(state):
+def _asset_name(state, conv):
     if state.name_asset.strip():
-        return naming.token(state.name_asset) or "Asset"
+        return conv.asset_token(state.name_asset) or "Asset"
     if state.name_low is not None:
-        return naming.token(state.name_low.name) or "Asset"
+        return conv.asset_token(state.name_low.name) or "Asset"
     return "Asset"
 
 
@@ -203,7 +202,8 @@ def _name_plan(context):
     state = context.scene.om3d_bake_prep
     lows, highs = _name_objects(state)
     turned_off.refresh(context)
-    return bake.plan_names(lows, highs, _conv(context), _asset_name(state), state.name_keep)
+    conv = _conv(context)
+    return bake.plan_names(lows, highs, conv, _asset_name(state, conv), state.name_keep)
 
 
 def _plan_rows(plan):
@@ -540,7 +540,7 @@ def draw_naming(layout, state):
     col = box.column(align=True)
     col.prop(state, "name_low", icon="OUTLINER_COLLECTION")
     col.prop(state, "name_high", icon="OUTLINER_COLLECTION")
-    col.prop(state, "name_asset", placeholder=_asset_name(state))
+    col.prop(state, "name_asset", placeholder=_asset_name(state, _conv(bpy.context)))
     box.prop(state, "name_keep")
     r = box.row(align=True)
     r.operator("om3d.bake_name_preview", icon="HIDE_OFF")

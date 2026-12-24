@@ -686,10 +686,10 @@ def _fix_materials(meshes, opt, rep):
 
 def _asset_for(obj, opt, conv, own):
     if opt.asset_name:
-        return naming.token(opt.asset_name) or "Asset"
+        return conv.asset_token(opt.asset_name) or "Asset"
     for col in own.get(obj, ()):
         if col.name not in ("Collection", "Scene Collection"):
-            t = naming.token(col.name)
+            t = conv.asset_token(col.name)
             if t:
                 return t
     for col in obj.users_collection:   # only in a bake group: SM_Gun_Grip is asset Gun

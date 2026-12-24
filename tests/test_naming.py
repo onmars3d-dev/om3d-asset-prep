@@ -29,6 +29,30 @@ class Token(unittest.TestCase):
         self.assertEqual(naming.token(" _ "), "")
 
 
+class WithoutPrefix(unittest.TestCase):
+    """A collection or a typed asset name can already start with the prefix."""
+
+    def test_the_prefix_comes_off(self):
+        self.assertEqual(naming.without_prefix("SM_Crate", "SM_"), "Crate")
+        self.assertEqual(naming.without_prefix("sm_Crate Lid", "SM_"), "Crate Lid")
+
+    def test_other_names_stay_as_they_are(self):
+        for name, prefix in (("Crate", "SM_"), ("SMALL_box", "SM_"), ("SM_Crate", "")):
+            with self.subTest(name=name, prefix=prefix):
+                self.assertEqual(naming.without_prefix(name, prefix), name)
+
+    def test_a_prefix_without_a_separator_does_not_cut_a_word(self):
+        self.assertEqual(naming.without_prefix("SMCrate", "SM"), "Crate")
+        self.assertEqual(naming.without_prefix("Smoke Alarm", "SM"), "Smoke Alarm")
+        self.assertEqual(naming.part_from_name("smoke_alarm", "SM"), "SmokeAlarm")
+
+    def test_an_asset_name_from_a_collection(self):
+        for text, asset in (("SM_Crate", "Crate"), ("sm_crate_low", "Crate"), ("props/old", "PropsOld"),
+                            ("SM_", "")):
+            with self.subTest(text=text):
+                self.assertEqual(CONV.asset_token(text), asset)
+
+
 class Accents(unittest.TestCase):
     """Names stay plain ASCII for the engine, and readable."""
 

@@ -24,6 +24,11 @@ class SameFile(helpers.SceneTest):
         helpers.cube("SM_B_low", col=helpers.add_collection("Props_Old"))
         self.check_stopped(self.export(group_by="COLLECTION"), "Props/Old", "Props_Old")
 
+    def test_a_collection_with_and_one_without_the_prefix_stop_the_export(self):
+        helpers.cube("SM_A_low", col=helpers.add_collection("Crate"))
+        helpers.cube("SM_B_low", col=helpers.add_collection("SM_Crate"))
+        self.check_stopped(self.export(group_by="COLLECTION"), "Crate", "SM_Crate")
+
     def test_the_dry_run_says_so_too(self):
         helpers.cube("SM_Crate_Body_low")
         helpers.cube("SM_crate_Lid_low", (3, 0, 0))
@@ -84,6 +89,14 @@ class GroupByCollection(helpers.SceneTest):
         self.gun("Weapons")
         self.make_groups(groups_move=True)   # the collision mesh stays behind in Weapons
         self.assertEqual(self.planned(), {"Gun/SM_Gun.fbx": "3 meshes, 36 tris"})
+
+    def test_a_collection_that_is_named_with_the_prefix(self):
+        self.gun("SM_Gun")
+        helpers.cube("strap", col=bpy.data.collections["SM_Gun"])
+        files = {"Gun/SM_Gun.fbx": "4 meshes, 48 tris"}
+        self.assertEqual(self.planned(), files)
+        self.make_groups(groups_move=True)   # only the strap and the collision mesh stay in SM_Gun
+        self.assertEqual(self.planned(), files)
 
     def test_the_collection_of_the_physics_simulation_does_not_count(self):
         self.gun("Weapons")

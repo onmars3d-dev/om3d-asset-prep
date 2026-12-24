@@ -162,6 +162,9 @@ def plan(context, objects, conv, s, scene_report=None):
     groups = {}   # asset -> {"low": [(obj, lod)], "high": [], "col": []}
     collision = []
     own = bake.own_collections(context.scene) if s.group_by == "COLLECTION" else {}
+    # a collection can be named with the prefix: SM_Gun holds the asset Gun
+    asset_in = {cols[0].name: naming.without_prefix(cols[0].name, conv.prefix) for cols in own.values()}
+    home = {asset: col for col, asset in asset_in.items()}
     loose = set(context.scene.collection.objects)
 
     def bucket(asset):
@@ -190,7 +193,7 @@ def plan(context, objects, conv, s, scene_report=None):
             p.skipped.append((obj.name, "name doesn't match the convention"))
             continue
         else:   # by name, also for an object that is only in a bake group
-            asset = info["asset"]
+            asset = home.get(info["asset"], info["asset"])
         if lod and not s.lods:
             p.skipped.append((obj.name, f"LOD{lod} (LODs off in this preset)"))
             continue
@@ -206,6 +209,7 @@ def plan(context, objects, conv, s, scene_report=None):
         asset = own[obj][0].name if obj in own else None
         if asset not in groups:   # no other mesh in its collection: go by its name
             asset = conv.collision_asset(obj.name)
+            asset = home.get(asset, asset)
         if not asset:
             p.skipped.append((obj.name, "collision name doesn't say which asset"))
         elif _turned_off(obj, dg, on, lost):
@@ -223,7 +227,7 @@ def plan(context, objects, conv, s, scene_report=None):
                                 if g["high"] else "Nothing to export")
             p.assets.append(job)
             continue
-        safe = naming.safe_name(asset)
+        safe = naming.safe_name(asset_in.get(asset, asset))
         folder = os.path.join(s.root, safe)
         stem = conv.prefix + safe
         lod_levels = sorted({lod for _o, lod in lows})
