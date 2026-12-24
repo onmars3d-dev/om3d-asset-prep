@@ -131,6 +131,19 @@ class ExplodedPairs(helpers.SceneTest):
             self.assertFalse(self.warned(preset), preset)
 
 
+class ScenePrepWarnings(helpers.SceneTest):
+    def test_they_are_only_about_objects_that_are_exported(self):
+        helpers.cube("SM_Crate_low")
+        helpers.cube("SM_Crate_high").scale = (2, 2, 1)
+        helpers.update()
+        bpy.ops.om3d.scene_prep_check()
+        for preset, listed in (("UNREAL", False), ("MARMOSET", True)):
+            with self.subTest(preset=preset):
+                lines = self.export(preset, dry_run=True)
+                self.assertEqual(any(line.startswith("WARN Scene Prep") for line in lines), listed,
+                                 lines)
+
+
 class PresetSettings(helpers.SceneTest):
     """They live in the add-on preferences. Blender only saves those on exit when they are
     marked as changed."""
@@ -151,6 +164,63 @@ class PresetSettings(helpers.SceneTest):
         bpy.ops.om3d.export_reset_preset()
         self.assertFalse(self.preset.triangulate)
         self.assertTrue(bpy.context.preferences.is_dirty)
+
+
+def add_instancing(obj, realize=False):
+    """Give obj a Geometry Nodes modifier that turns its geometry into an instance, and with
+    realize back into real geometry."""
+    group = bpy.data.node_groups.new("Links", "GeometryNodeTree")
+    for in_out in ("INPUT", "OUTPUT"):
+        group.interface.new_socket("Geometry", in_out=in_out, socket_type="NodeSocketGeometry")
+    last = group.nodes.new("NodeGroupInput")
+    for kind in ["GeometryNodeGeometryToInstance", *["GeometryNodeRealizeInstances"] * realize,
+                 "NodeGroupOutput"]:
+        node = group.nodes.new(kind)
+        group.links.new(last.outputs[0], node.inputs[0])
+        last = node
+    obj.modifiers.new("Links", "NODES").node_group = group
+
+
+class Instances(helpers.SceneTest):
+    """The FBX holds the object's own mesh. Instances it shows are not part of that."""
+
+    def warnings(self, lines):
+        return [line for line in lines if line.startswith("WARN ")]
+
+    def warning(self, name):
+        return (f"WARN {name}: its instances are not in the file. Add a Realize Instances node, "
+                "or use Make Instances Real")
+
+    def test_objects_that_show_instances_are_named(self):
+        for part in ("Body", "Bolts", "Hidden", "Real"):
+            helpers.cube(f"SM_Lamp_{part}_low")
+        objs = bpy.data.objects
+        add_instancing(objs["SM_Lamp_Bolts_low"])
+        add_instancing(objs["SM_Lamp_Hidden_low"])
+        objs["SM_Lamp_Hidden_low"].hide_set(True)
+        add_instancing(objs["SM_Lamp_Real_low"], realize=True)
+        for dry_run in (True, False):
+            with self.subTest(dry_run=dry_run):
+                self.assertEqual(self.warnings(self.export(dry_run=dry_run)), [
+                    self.warning("SM_Lamp_Bolts_low"), self.warning("SM_Lamp_Hidden_low")])
+        self.assertEqual(self.files(), ["Lamp/SM_Lamp.fbx"])
+
+    def test_instances_on_verts_count_too(self):
+        helpers.cube("SM_Lamp_low").instance_type = "VERTS"
+        helpers.cube("Spike", size=0.1).parent = bpy.data.objects["SM_Lamp_low"]
+        self.assertEqual(self.warnings(self.export(dry_run=True)), [self.warning("SM_Lamp_low")])
+
+    def test_an_object_that_is_turned_off_does_not_stop_the_export(self):
+        helpers.cube("SM_Lamp_low").hide_viewport = True
+        self.assertEqual(self.warnings(self.export()), [])
+        self.assertEqual(self.files(), ["Lamp/SM_Lamp.fbx"])
+
+    def test_a_high_is_only_named_when_highs_are_exported(self):
+        helpers.cube("SM_Lamp_low")
+        add_instancing(helpers.cube("SM_Lamp_high"))
+        for preset, expected in (("UNREAL", []), ("MARMOSET", [self.warning("SM_Lamp_high")])):
+            with self.subTest(preset=preset):
+                self.assertEqual(self.warnings(self.export(preset, dry_run=True)), expected)
 
 
 class NotAMesh(helpers.SceneTest):
@@ -193,14 +263,7 @@ class NotAMesh(helpers.SceneTest):
 
     def test_a_curve_that_only_carries_instances_is_listed(self):
         helpers.cube("SM_Lamp_low")
-        chain = self.curve("SM_Lamp_Chain_low", bevel=0)
-        links = bpy.data.node_groups.new("Links", "GeometryNodeTree")
-        for in_out in ("INPUT", "OUTPUT"):
-            links.interface.new_socket("Geometry", in_out=in_out, socket_type="NodeSocketGeometry")
-        node = links.nodes.new("GeometryNodeGeometryToInstance")
-        links.links.new(links.nodes.new("NodeGroupInput").outputs[0], node.inputs[0])
-        links.links.new(node.outputs[0], links.nodes.new("NodeGroupOutput").inputs[0])
-        chain.modifiers.new("Links", "NODES").node_group = links
+        add_instancing(self.curve("SM_Lamp_Chain_low", bevel=0))
         self.assertEqual(self.skipped(self.export(dry_run=True)), [
             "SKIP SM_Lamp_Chain_low: curve, not a mesh: convert it to a mesh first"])
 

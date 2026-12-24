@@ -77,7 +77,7 @@ class FileJob:
 @dataclass
 class AssetJob:
     asset: str
-    objects: list = field(default_factory=list)
+    objects: list = field(default_factory=list)   # all that goes into the files
     files: list = field(default_factory=list)
     warnings: list = field(default_factory=list)
     pivot: Vector = None
@@ -136,6 +136,14 @@ def _not_a_mesh(obj, depsgraph):
     if obj.type == "EMPTY" and obj.instance_type == "COLLECTION" and obj.instance_collection:
         return "collection instance: use Make Instances Real first"
     return None
+
+
+def _shows_instances(obj, depsgraph):
+    """True when there is more to see than the object's own mesh: instances from Geometry
+    Nodes, particles or its Instancing settings. Older Blender versions can't tell."""
+    ev = obj.evaluated_get(depsgraph)
+    return (hasattr(ev, "evaluated_geometry") and ev.is_evaluated
+            and ev.evaluated_geometry().instances_pointcloud() is not None)
 
 
 def plan(context, objects, conv, s, scene_report=None):
@@ -257,11 +265,15 @@ def plan(context, objects, conv, s, scene_report=None):
             job.files.append(f)
         elif s.include_high and s.preset != "UNREAL":
             job.warnings.append("No highs found for the bake file")
-        job.objects = [o for o, _l in lows] + g["high"] + g["col"]
+        job.objects = [i.obj for f in job.files for i in f.items]
+        job.objects += [o for f in job.files for _name, highs in f.merge for o in highs]
         job.pivot = _pivot([o for o, _l in lows], s.pivot, dg)
         if game and bake.exploded(job.objects):
             job.warnings.append("Pairs are still exploded. Press Reset in Bake Prep first")
         _name_clashes(job)
+        job.warnings += [f"{o.name}: its instances are not in the file. Add a Realize Instances "
+                         "node, or use Make Instances Real"
+                         for o in job.objects if _shows_instances(o, dg)]
         if scene_report:
             job.warnings += scene_warnings(scene_report, job.objects)
         p.assets.append(job)
