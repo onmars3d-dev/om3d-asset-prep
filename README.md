@@ -6,7 +6,7 @@ Made by Aunmar at [OnMars3D](https://onmars3d.com). Built with Claude.
 
 ## Requirements
 
-- Blender 4.2 or newer (tested on 4.5, 5.2 and 5.3)
+- Blender 4.2 or newer (tested on 4.2, 4.5, 5.2 and 5.3)
 
 ## Install
 
@@ -32,6 +32,8 @@ The rename tools only write plain letters and numbers, which every engine accept
 ## Scene Prep
 
 Finds the problems that usually turn up in imported or inherited scenes and lists them in the panel. Pick a scope (Selected, Visible or All) and click Check Scene. Nothing changes in Check mode.
+
+Dense meshes take a while: on my PC about 15 seconds per million faces, and twice that when they have UVs. The number at the mouse pointer shows how far it is in percent. If you only need one object checked, select it and set the scope to Selected.
 
 What it checks:
 
