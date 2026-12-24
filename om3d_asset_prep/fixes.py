@@ -31,6 +31,10 @@ STEPS = (
 )
 
 
+# Why an object was skipped, as the fix log words it
+FLAT = "scale is 0 on one axis, here or on a parent"
+
+
 @dataclass
 class FixOptions:
     remove_empty_parents: bool = False
@@ -154,6 +158,14 @@ def _depth(obj):
     return d
 
 
+def _flat(matrix):
+    """True when a matrix squashes everything onto a plane, line or point (a scale of 0),
+    so it can't be undone or applied without destroying the mesh."""
+    m = matrix.to_3x3()
+    x, y, z = (c.length for c in m.col)
+    return min(x, y, z) < 1e-8 or abs(m.determinant()) < x * y * z * 1e-6
+
+
 def _set_world_keep_children(obj, new_world):
     """Give obj a new world matrix without moving any of its children."""
     kids = [(c, c.matrix_world.copy()) for c in obj.children]
@@ -165,7 +177,7 @@ def _set_world_keep_children(obj, new_world):
 def _reparent_keep_world(obj, new_parent):
     mw = obj.matrix_world.copy()
     obj.parent = new_parent
-    obj.matrix_parent_inverse = new_parent.matrix_world.inverted() if new_parent else Matrix()
+    obj.matrix_parent_inverse = new_parent.matrix_world.inverted_safe() if new_parent else Matrix()
     obj.matrix_world = mw
 
 
@@ -339,6 +351,9 @@ def _fix_transforms(meshes, opt, rep):
             # Mesh.transform doesn't rescale Multires displacement; Blender's own Apply does
             rep.skip("transforms", f"{obj.name} (has a Multires modifier; use Object > Apply instead)")
             continue
+        if _flat(basis) or _flat(obj.matrix_world):
+            rep.skip("transforms", f"{obj.name} ({FLAT})")
+            continue
         negative = basis.to_3x3().determinant() < 0
         if negative and not opt.negative_scale:
             rep.skip("transforms", f"{obj.name} (negative scale; tick Include Negative Scale)")
@@ -377,6 +392,9 @@ def _fix_origins(meshes, opt, rep):
         me.vertices.foreach_get("co", co)
         co = co.reshape(n, 3)
         mw = obj.matrix_world.copy()
+        if _flat(mw):
+            rep.skip("origins", f"{obj.name} ({FLAT})")
+            continue
         m = np.array(mw)
         world = co @ m[:3, :3].T + m[:3, 3]
         lo, hi = world.min(axis=0), world.max(axis=0)

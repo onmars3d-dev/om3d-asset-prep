@@ -72,6 +72,8 @@ def max_move(before, after):
 
 def import_fbx(path):
     """{name: object} of the meshes in an FBX file, with a scene emptied first so the names fit."""
+    if bpy.context.mode != "OBJECT":
+        bpy.ops.object.mode_set(mode="OBJECT")
     for obj in list(bpy.data.objects):
         bpy.data.objects.remove(obj)
     bpy.ops.import_scene.fbx(filepath=path)
