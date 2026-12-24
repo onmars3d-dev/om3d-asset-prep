@@ -102,6 +102,35 @@ class GroupByCollection(helpers.SceneTest):
         self.assertIn("SKIP SM_Gun_Grip_low: not in a collection", lines)
 
 
+class ExplodedPairs(helpers.SceneTest):
+    """Explode is meant for the bake. A game asset must not go out in pieces unnoticed."""
+
+    def setUp(self):
+        super().setUp()
+        for part, z in (("Body", 0), ("Lid", 1)):
+            for role in ("low", "high"):
+                helpers.cube(f"SM_Crate_{part}_{role}", (0, 0, z))
+        self.scene.om3d_bake_prep.scope = "ALL"
+
+    def warned(self, preset, dry_run=True):
+        return any(line.startswith("WARN ") and "exploded" in line
+                   for line in self.export(preset, dry_run=dry_run))
+
+    def test_the_unreal_preset_warns_until_reset(self):
+        self.assertFalse(self.warned("UNREAL"))
+        bpy.ops.om3d.bake_explode()
+        self.assertTrue(self.warned("UNREAL"))
+        self.assertTrue(self.warned("UNREAL", dry_run=False))
+        self.assertEqual(self.files(), ["Crate/SM_Crate.fbx"])   # a warning, not a stop
+        bpy.ops.om3d.bake_reset()
+        self.assertFalse(self.warned("UNREAL"))
+
+    def test_the_bake_presets_do_not_warn(self):
+        bpy.ops.om3d.bake_explode()
+        for preset in ("SUBSTANCE", "MARMOSET"):
+            self.assertFalse(self.warned(preset), preset)
+
+
 class TurnedOffObjects(helpers.SceneTest):
     """Blender doesn't evaluate objects that are disabled in viewports or in an excluded
     collection, so their modifiers can't be exported."""

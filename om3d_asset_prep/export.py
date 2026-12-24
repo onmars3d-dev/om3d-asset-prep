@@ -242,6 +242,8 @@ def plan(context, objects, conv, s, scene_report=None):
             job.warnings.append("No highs found for the bake file")
         job.objects = [o for o, _l in lows] + g["high"] + g["col"]
         job.pivot = _pivot([o for o, _l in lows], s.pivot, dg)
+        if game and bake.exploded(job.objects):
+            job.warnings.append("Pairs are still exploded. Press Reset in Bake Prep first")
         _name_clashes(job)
         if scene_report:
             job.warnings += scene_warnings(scene_report, job.objects)
