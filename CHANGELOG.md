@@ -2,6 +2,7 @@
 
 ## Unreleased
 - Substance, Marmoset and Export for Baking files now keep weighted and custom normals when Triangulate is on. Before, triangulating bent them by 10 degrees or more on beveled shapes, so the bake didn't match the game mesh. If you baked lows with weighted or custom normals from triangulated files, export and bake them again.
+- In Blender 4.5 and newer, exported meshes keep the normals you see in the viewport when they are only shaded smooth or flat, too. Before, Triangulate changed them around faces that aren't quite flat (10 degrees on a twisted strap), so the bake didn't fit the game mesh there, and a smooth part with an unapplied uneven scale came out shaded differently than in Blender. Export such lows and highs again before your next bake, and the game mesh with them.
 - Batch Export of a mirrored object (negative scale) keeps its weighted and custom normals too.
 - Fix keeps custom normals pointing the same way when it applies a mirrored or uneven scale.
 - Batch Export and Export for Baking skip and list objects that are disabled in viewports or in an excluded collection when they have modifiers, shape keys or constraints. Blender can't apply those while the object is off, so a high with a Subdivision modifier was written as its bare cage. Turn the object or its collection on before you export. Objects hidden with H export as before.

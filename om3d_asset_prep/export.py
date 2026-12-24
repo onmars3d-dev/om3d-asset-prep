@@ -377,12 +377,13 @@ def scene_warnings(report, objects):
 # --------------------------------------------------------------------------
 
 def _mesh_copy(obj, depsgraph, offset, triangulate=False):
-    """New mesh datablock: evaluated mesh with world transform baked, moved by -offset.
-    Triangulates here because the FBX exporter's own option bends custom normals."""
+    """New mesh datablock: evaluated mesh with world transform baked, moved by -offset, and
+    the normals the viewport shows. A bake only fits the game mesh when both files have the
+    same ones. Triangulates here because the FBX exporter's own option changes them."""
     ev = obj.evaluated_get(depsgraph)
     me = bpy.data.meshes.new_from_object(ev, preserve_all_data_layers=True, depsgraph=depsgraph)
     m = Matrix.Translation(-offset) @ obj.matrix_world
-    custom_normals.hold(me, m)
+    custom_normals.hold(me, m, for_file=True)
     me.transform(m)
     if m.determinant() < 0:
         me.flip_normals()
@@ -392,7 +393,7 @@ def _mesh_copy(obj, depsgraph, offset, triangulate=False):
         bmesh.ops.triangulate(bm, faces=bm.faces)
         bm.to_mesh(me)
         bm.free()
-    custom_normals.put_back(me)
+    custom_normals.put_back(me, for_file=True)
     bare = not me.materials
     for i, slot in enumerate(obj.material_slots):
         if slot.link == "OBJECT" or bare:   # the object's own material wins over the mesh's
