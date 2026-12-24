@@ -71,6 +71,7 @@
 - Rename to Convention goes by the last low or high word in a name: `high_shelf_low` is a low. Before, any `high`, `hi` or `hp` in the name made it a high.
 - Explode tells you when a high stays behind because it is hidden or not selected, and Find Pairs lists it as a problem until you press Reset. Before, a hidden `SM_Crate_Lid_high_Bolts` stayed at the old place without a word, and could end up there in the bake file.
 - Preview lists what Fix will really do when one fix leads to the next. Before, it left out the children that get the scale of their parent or of a removed group empty, it listed Flatten for objects that no longer had a parent, and it called a name taken that a removed empty gives up. Preview and Fix are also faster in scenes with thousands of objects in groups.
+- The Rename to convention button of an issue only uses the Asset name you typed while Rename to Convention is ticked, and its dialog names that asset. Before, a name typed earlier still counted after you unticked it, and the objects of another prop were named after it.
 - Internal: tests that need Blender live in `tests/blender/`. Its `run_blender_tests.py` says how to run them.
 - Internal: the Name Pairs result list is written and read in one place (`name_rows.py`), with tests.
 - Internal: the check report now lives in `report.py`. Check, Live, the per-issue Refresh and Fix buttons and Batch Export all go through it; the highlight code only draws.

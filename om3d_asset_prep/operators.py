@@ -216,13 +216,19 @@ def fix_options(context):
         transforms=st.fix_transforms, negative_scale=st.fix_negative,
         apply_location=p.apply_location if p else False, origin=st.fix_origin,
         remove_empty_slots=st.fix_slots, purge_materials=st.fix_purge,
-        rename=st.fix_rename, asset_name=st.fix_asset_name,
+        rename=st.fix_rename, asset_name=_typed_asset(st),
         dissolve_degenerate=st.fix_degenerate, triangulate_ngons=st.fix_triangulate,
         strip_duplicates=st.fix_strip_dup, match_data_names=st.fix_data_names,
         tolerance=p.overlap_tolerance if p else 1e-4,
         zero_area=p.zero_area_threshold if p else 1e-10,
         convention=p.convention() if p else None,
     )
+
+
+def _typed_asset(state):
+    """The Asset field of Fix mode, or '' while Rename to Convention is off: then the field isn't
+    on screen, and it can still hold the name of an earlier asset."""
+    return state.fix_asset_name.strip() if state.fix_rename else ""
 
 
 def _confirm(op, context, event, message):
@@ -242,14 +248,16 @@ def fix_target_text(context, scope):
 
 def issue_target_text(state, key):
     """What the per-issue Fix will act on: 'Triangulate n-gons on 3 objects?'"""
-    text = ISSUE_FIX.get(key, ("Fix", None))[0]
+    text, fix = ISSUE_FIX.get(key, ("Fix", {}))
     item = _find_issue(state, key)
     if item is None:
         return f"{text}?"
     if item.level == "FILE":
         return f"{text}: {item.count} in the whole file?"
     n = item.object_count
-    return f"{text} on {n} object{'' if n == 1 else 's'}?"
+    asset = _typed_asset(state) if fix.get("rename") else ""
+    return (f"{text} on {n} object{'' if n == 1 else 's'}"
+            + (f", with {asset} as the asset?" if asset else "?"))
 
 
 class OM3D_OT_scene_prep_fix(bpy.types.Operator):

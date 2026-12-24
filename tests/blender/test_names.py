@@ -7,6 +7,7 @@ import bpy
 import helpers
 from om3d_asset_prep import bake_ops
 from om3d_asset_prep import name_rows
+from om3d_asset_prep import operators
 from om3d_asset_prep import report
 
 
@@ -140,6 +141,28 @@ class OwnConvention(RenameTest):
         names = {"lid": "SM_Crate-Lid-low", "lid_LOD1": "SM_Crate-Lid-low-LOD1"}
         self.assertEqual(self.rename(list(names)), names)
         self.assertNotIn("name_convention", report.run(bpy.context, "ALL")["issues"])
+
+
+class RenameFromAnIssue(helpers.SceneTest):
+    """The Rename to convention button of an issue in the list."""
+
+    def rename(self):
+        """(new name of an object in the collection Barrel, what the dialog asked)"""
+        obj = helpers.cube("pCube1", col=helpers.add_collection("Barrel"))
+        helpers.update()
+        bpy.ops.om3d.scene_prep_check()
+        question = operators.issue_target_text(self.prep, "name_junk")
+        bpy.ops.om3d.scene_prep_fix_issue(key="name_junk")
+        return obj.name, question
+
+    def test_an_asset_name_that_is_not_on_screen_does_not_count(self):
+        self.prep.fix_asset_name = "Crate"   # typed before, but Rename to Convention is off again
+        self.assertEqual(self.rename(), ("SM_Barrel_Part01_low", "Rename to convention on 1 object?"))
+
+    def test_the_dialog_names_the_asset_that_was_typed(self):
+        self.prep.fix_rename, self.prep.fix_asset_name = True, "Crate"
+        self.assertEqual(self.rename(), ("SM_Crate_Part01_low",
+                                         "Rename to convention on 1 object, with Crate as the asset?"))
 
 
 class RenameAfterBakeGroups(helpers.SceneTest):
