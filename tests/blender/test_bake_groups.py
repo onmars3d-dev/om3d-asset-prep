@@ -3,6 +3,8 @@
 import bpy
 
 import helpers
+from om3d_asset_prep import bake
+from om3d_asset_prep import naming
 
 
 class BakeGroups(helpers.SceneTest):
@@ -57,6 +59,31 @@ class SeveralScenes(BakeGroups):
         self.assertEqual(self.content(self.groups(self.scene, move=True)), self.CRATE)
         self.assertInScene(*objs)
         self.assertInScene(*objs, scene=other)
+
+    def test_moving_does_not_empty_a_collection_that_is_shown_somewhere_else(self):
+        """In another scene, like a turntable, or through a collection instance."""
+        for where in ("scene", "instance"):
+            with self.subTest(where):
+                helpers.empty_scene(self)
+                shown, own = helpers.add_collection("Crates"), helpers.add_collection("Barrels")
+                self.pair("SM_Crate", shown)
+                self.pair("SM_Barrel", own)
+                other = bpy.data.scenes.new("Turntable")
+                if where == "scene":
+                    shelf = bpy.data.collections.new("Shelf")
+                    other.collection.children.link(shelf)
+                    shelf.children.link(shown)
+                else:
+                    stand = helpers.add_object("Stand", None, other.collection)
+                    stand.instance_type, stand.instance_collection = "COLLECTION", shown
+                for _ in range(2):
+                    self.assertEqual(self.content(self.groups(self.scene, move=True)),
+                                     {**self.CRATE, **self.BARREL})
+                    self.assertEqual({o.name for o in shown.objects}, set(self.CRATE["SM_Crate"]))
+                    self.assertEqual(list(own.objects), [])
+                pairs = bake.find_pairs(self.scene.objects, naming.Convention(), check=False).pairs
+                _root, made, stayed = bake.write_bake_groups(self.scene, pairs, move=True)
+                self.assertEqual((made, stayed), (2, ["Crates"]))   # what the button reports
 
 
 class Rebuild(BakeGroups):

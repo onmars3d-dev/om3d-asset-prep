@@ -408,10 +408,20 @@ def _from_library(col):
     return col.library is not None or col.override_library is not None
 
 
+def _shown_elsewhere(scene):
+    """The collections that another scene or a collection instance shows. An object that is
+    taken out of one of these would disappear there."""
+    tops = [s.collection for s in bpy.data.scenes if s != scene]
+    tops += [o.instance_collection for o in bpy.data.objects if o.instance_collection]
+    return set(tops).union(*(c.children_recursive for c in tops))
+
+
 def write_bake_groups(scene, pairs, move=False):
     """One collection per pair (named for the Marmoset bake group) under this scene's
     'Bake Groups' collection. Objects are linked in, so your own collections stay as they are
-    (move=True moves them instead). Rebuilds the collections it made last time."""
+    (move=True moves them instead). Rebuilds the collections it made last time.
+    Returns (the 'Bake Groups' collection, how many groups are in it, names of the collections
+    that objects could not be moved out of)."""
     root = next((c for c in scene.collection.children_recursive
                  if naming.strip_dup_suffix(c.name) == ROOT_NAME and not _from_library(c)), None)
     if root is None:
@@ -430,6 +440,8 @@ def write_bake_groups(scene, pairs, move=False):
             if c not in list(root.children):
                 root.children.link(c)
         bpy.data.collections.remove(group)
+    elsewhere = _shown_elsewhere(scene)
+    stayed = set()
     made = 0
     for p in pairs:
         col = bpy.data.collections.new(p.base)
@@ -439,12 +451,14 @@ def write_bake_groups(scene, pairs, move=False):
             col.objects.link(o)
             if move:
                 for c in own.get(o, ()):
-                    if not _from_library(c):
+                    if c in elsewhere or _from_library(c):
+                        stayed.add(c.name)
+                    else:
                         c.objects.unlink(o)
                 if o in loose:
                     scene.collection.objects.unlink(o)
         made += 1
-    return root, made
+    return root, made, sorted(stayed)
 
 
 # --------------------------------------------------------------------------
