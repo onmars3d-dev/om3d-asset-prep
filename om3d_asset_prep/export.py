@@ -168,10 +168,12 @@ def plan(context, objects, conv, s, scene_report=None):
         return groups.setdefault(asset, {"low": [], "high": [], "col": []})
 
     for obj in objects:
-        info, lod, _base = _parse(conv, obj.name)
-        role = info["role"] if info and info["role"] else "low"
+        info, lod, base = _parse(conv, obj.name)
+        named = info is not None and info["role"] is not None
+        role = info["role"] if named else naming.role_from_name(base)
+        left_out = role == "high" and not s.include_high
         if obj.type != "MESH":
-            why = _not_a_mesh(obj, dg) if role == "low" or s.include_high else None
+            why = None if left_out and named else _not_a_mesh(obj, dg)
             if why:
                 p.skipped.append((obj.name, why))
             continue
@@ -192,7 +194,10 @@ def plan(context, objects, conv, s, scene_report=None):
         if lod and not s.lods:
             p.skipped.append((obj.name, f"LOD{lod} (LODs off in this preset)"))
             continue
-        if (role == "low" or s.include_high) and _turned_off(obj, dg, on, lost):
+        if left_out and not named:
+            p.skipped.append((obj.name, "high poly by its name (highs off in this preset)"))
+            continue
+        if not left_out and _turned_off(obj, dg, on, lost):
             p.skipped.append((obj.name, OFF_REASON))
             continue
         bucket(asset)[role].append((obj, lod) if role == "low" else obj)
@@ -253,17 +258,18 @@ def plan(context, objects, conv, s, scene_report=None):
             job.files.append(f)
         if s.include_high and g["high"]:
             f = FileJob(asset, "high", os.path.join(folder, f"{stem}{sep}{conv.high or 'high'}.fbx"))
-            by_base = {}
+            by_name = {}   # name in the file -> highs
             for h in g["high"]:
                 info, _lod, _b = _parse(conv, h.name)
-                key = bake.base_name(conv, info["asset"], info["part"]) if info else h.name
-                by_base.setdefault(key, []).append(h)
-            for base, hs in sorted(by_base.items()):
+                name = (conv.make(info["asset"], info["part"], "high") if info and info["role"]
+                        else naming.strip_dup_suffix(h.name))
+                by_name.setdefault(name, []).append(h)
+            for name, hs in sorted(by_name.items()):
                 hs.sort(key=lambda o: o.name)
                 if s.merge_highs and len(hs) > 1:
-                    f.merge.append((f"{base}{sep}{conv.high or 'high'}", hs))
+                    f.merge.append((name, hs))
                 elif s.merge_highs:
-                    f.items.append(Item(hs[0], f"{base}{sep}{conv.high or 'high'}"))
+                    f.items.append(Item(hs[0], name))
                 else:
                     for h in hs:
                         f.items.append(Item(h, naming.strip_dup_suffix(h.name)))

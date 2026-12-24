@@ -62,6 +62,7 @@
 - In Edit Mode, Hard edges, no UV seam leaves out edges between flat shaded faces that lie in one plane, as it does in Object Mode.
 - The issue list and the Dry Run buttons use the space of a normal-width sidebar better: counts are no longer cut off and nearly all issue names fit.
 - Remove Empty Material Slots keeps the materials that are set on the object (slot set to Object). Before, removing an empty slot above such a slot took its material off, and its faces showed another one or none.
+- Batch Export with Group By Collection knows a high by the words in its name (`lid_high`, `Body_HP`), also when the name is off the convention. Before, such a high went into the Unreal file, and into the low file of the bake presets, without a word. Now the Unreal preset skips and lists it, and the bake presets put it in the high file.
 - Internal: tests that need Blender live in `tests/blender/`. Its `run_blender_tests.py` says how to run them.
 - Internal: the Name Pairs result list is written and read in one place (`name_rows.py`), with tests.
 - Internal: the check report now lives in `report.py`. Check, Live, the per-issue Refresh and Fix buttons and Batch Export all go through it; the highlight code only draws.

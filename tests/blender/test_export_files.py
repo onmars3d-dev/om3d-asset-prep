@@ -102,6 +102,36 @@ class GroupByCollection(helpers.SceneTest):
         self.assertIn("SKIP SM_Gun_Grip_low: not in a collection", lines)
 
 
+class HighsOffTheConvention(helpers.SceneTest):
+    """With Group By Collection a mesh can have any name. One that says high, hi, hp or highpoly
+    is still a high: it has no place in a game file or in the low file of a bake."""
+
+    def setUp(self):
+        super().setUp()
+        col = helpers.add_collection("Crate")
+        for name in ("lid", "lid_high", "Crate_Body_HP.001"):
+            helpers.cube(name, col=col)
+
+    def meshes(self, rel):
+        return sorted(helpers.import_fbx(self.path(rel)))
+
+    def test_the_unreal_preset_skips_and_lists_them(self):
+        lines = self.export(group_by="COLLECTION")
+        for name in ("lid_high", "Crate_Body_HP.001"):
+            self.assertIn(f"SKIP {name}: high poly by its name (highs off in this preset)", lines)
+        self.assertEqual(self.files(), ["Crate/SM_Crate.fbx"])
+        self.assertEqual(self.meshes("Crate/SM_Crate.fbx"), ["lid"])
+
+    def test_the_bake_presets_put_them_in_the_high_file_under_their_own_name(self):
+        for merge in (True, False):
+            with self.subTest(merge=merge):
+                self.setUp()
+                self.export("SUBSTANCE", group_by="COLLECTION", merge_highs=merge)
+                self.assertEqual(self.files(), ["Crate/SM_Crate_high.fbx", "Crate/SM_Crate_low.fbx"])
+                self.assertEqual(self.meshes("Crate/SM_Crate_low.fbx"), ["lid"])
+                self.assertEqual(self.meshes("Crate/SM_Crate_high.fbx"), ["Crate_Body_HP", "lid_high"])
+
+
 class ExplodedPairs(helpers.SceneTest):
     """Explode is meant for the bake. A game asset must not go out in pieces unnoticed."""
 
@@ -279,6 +309,15 @@ class NotAMesh(helpers.SceneTest):
         for preset, listed in (("UNREAL", 0), ("MARMOSET", 1)):
             with self.subTest(preset=preset):
                 self.assertEqual(len(self.skipped(self.export(preset, dry_run=True))), listed)
+
+    def test_a_high_with_a_free_name_is_listed_in_every_preset(self):
+        """Its name only suggests that it is a high, so it doesn't disappear without a word."""
+        helpers.cube("SM_Lamp_low")
+        self.curve("cable_high", bevel=0.1)
+        for preset in ("UNREAL", "MARMOSET"):
+            with self.subTest(preset=preset):
+                self.assertEqual(self.skipped(self.export(preset, dry_run=True)), [
+                    "SKIP cable_high: curve, not a mesh: convert it to a mesh first"])
 
     def test_objects_without_a_surface_are_not_listed(self):
         helpers.cube("SM_Lamp_low")
