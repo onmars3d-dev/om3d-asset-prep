@@ -218,6 +218,82 @@ class AnimatedObjects(FixTest):
         self.assertEqual(self.skipped(self.fix(), "SM_A_low"), "")
 
 
+class HeldObjects(FixTest):
+    """Constraints and vertex parents decide where an object is, on top of its own values.
+    Their result must not end up in those values, or it counts twice."""
+
+    def target(self):
+        obj = helpers.add_object("Target", None)
+        obj.location, obj.rotation_euler, obj.scale = (1, 1, 4), (0.2, 0.3, 0.4), (1.5, 1.5, 1.5)
+        return obj
+
+    def constrain(self, obj, kind, influence=1.0):
+        con = obj.constraints.new(kind)
+        con.target, con.influence = bpy.data.objects.get("Target") or self.target(), influence
+
+    def parent_and_child(self, parent):
+        parent.location, parent.rotation_euler, parent.scale = (1, 2, 3), (0.3, 0.1, 0.9), (2, 2, 2)
+        child = helpers.cube("SM_C_low", (2, 0, 0))
+        child.parent, child.rotation_euler = parent, (0.1, 0.2, 0.6)
+        return child
+
+    def check(self, obj, listed, reason, **settings):
+        before = helpers.world_verts(obj)
+        log = self.fix_only(**settings)
+        self.assertLess(helpers.max_move(before, helpers.world_verts(obj)), 1e-4, log)
+        if listed:
+            self.assertIn(reason, self.skipped(log, listed), log)
+        return log
+
+    def test_a_constrained_object_is_skipped_and_listed(self):
+        for kind, influence in (("COPY_ROTATION", 1), ("COPY_LOCATION", 0.5), ("COPY_TRANSFORMS", 1)):
+            for settings in ({"fix_transforms": True}, {"fix_origin": "BOTTOM"}):
+                with self.subTest(kind=kind, settings=settings):
+                    helpers.empty_scene(self)
+                    obj = helpers.cube("SM_A_low", (1, 2, 3))
+                    obj.scale, obj.rotation_euler = (2, 2, 2), (0.3, 0.1, 0.9)
+                    self.constrain(obj, kind, influence)
+                    self.check(obj, "SM_A_low", "has constraints", **settings)
+
+    def test_a_constraint_that_is_off_does_not_count(self):
+        obj = helpers.cube("SM_A_low", (1, 2, 3))
+        obj.scale = (2, 2, 2)
+        self.constrain(obj, "COPY_ROTATION")
+        obj.constraints[0].mute = True
+        self.check(obj, "", "", fix_transforms=True)
+        self.assertScale(obj, (1, 1, 1))
+
+    def test_a_constrained_child_stays_when_its_parent_is_applied(self):
+        for kind, influence in (("COPY_ROTATION", 1), ("COPY_LOCATION", 0.5), ("COPY_TRANSFORMS", 1)):
+            for settings in ({"fix_transforms": True}, {"fix_origin": "BOTTOM"}):
+                with self.subTest(kind=kind, settings=settings):
+                    helpers.empty_scene(self)
+                    parent = helpers.cube("SM_P_low")
+                    child = self.parent_and_child(parent)
+                    self.constrain(child, kind, influence)
+                    self.check(child, "", "", **settings)
+                    if "fix_transforms" in settings:
+                        self.assertScale(parent, (1, 1, 1))
+
+    def test_group_empty_and_flatten_with_a_constrained_child(self):
+        for settings, listed in (({"fix_empty_parents": True}, "Grp"), ({"fix_flatten": True}, "SM_C_low")):
+            with self.subTest(settings=settings):
+                helpers.empty_scene(self)
+                child = self.parent_and_child(helpers.add_object("Grp", None))
+                self.constrain(child, "COPY_ROTATION", 0.5)
+                self.check(child, listed, "has constraints", **settings)
+
+    def test_a_child_parented_to_a_vertex(self):
+        for kind in ("VERTEX", "VERTEX_3"):
+            for settings in ({"fix_transforms": True}, {"fix_origin": "BOTTOM"}):
+                with self.subTest(kind=kind, settings=settings):
+                    helpers.empty_scene(self)
+                    child = self.parent_and_child(helpers.cube("SM_P_low"))
+                    child.parent_type, child.parent_vertices = kind, (0, 3, 5)
+                    log = self.check(child, "SM_P_low", "vertex", **settings)
+                    self.assertIn("vertex", self.skipped(log, "SM_C_low"))
+
+
 def smooth_by_angle():
     """The node group behind Shade Auto Smooth, from the assets that come with Blender."""
     folder = os.path.join(bpy.utils.system_resource("DATAFILES"), "assets")

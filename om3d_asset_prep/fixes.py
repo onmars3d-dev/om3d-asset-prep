@@ -173,6 +173,21 @@ def _why_animated(obj):
     return f"its child {child.name} is animated" if child is not None else ""
 
 
+def _constrained(obj):
+    return any(not c.mute and c.influence > 0 for c in obj.constraints)
+
+
+def _why_held(obj):
+    """Why something else than obj's own values and its parent's transform decides where obj
+    or a child is, or ''. New values would then move it."""
+    if _constrained(obj):
+        return "has constraints"
+    if obj.parent is not None and obj.parent_type.startswith("VERTEX"):
+        return "parented to a vertex"
+    child = next((c for c in obj.children if c.parent_type.startswith("VERTEX")), None)
+    return f"its child {child.name} is parented to a vertex" if child is not None else ""
+
+
 def _follows_animation(obj):
     p = obj.parent
     while p is not None:
@@ -231,8 +246,9 @@ def _set_world_keep_children(obj, new_world):
     for c, mw in kids:
         inverse = c.matrix_parent_inverse.copy()
         if (c.parent_type in {"OBJECT", "ARMATURE"}
-                and _skewed((new_world @ inverse).inverted_safe() @ mw)):
-            # setting matrix_world would straighten the child; the parent inverse can hold a skew
+                and (c.constraints or _skewed((new_world @ inverse).inverted_safe() @ mw))):
+            # setting matrix_world would straighten a skewed child, and count a constraint
+            # twice; the parent inverse leaves the child's own values alone
             c.matrix_parent_inverse = undo @ old_world @ inverse
         else:
             c.matrix_world = mw
@@ -303,6 +319,10 @@ def _fix_hierarchy(objects, opt, rep):
             if e.constraints:
                 rep.skip("hierarchy", f"{e.name} (has constraints)")
                 continue
+            held = next((c for c in e.children if _constrained(c)), None)
+            if held is not None:
+                rep.skip("hierarchy", f"{e.name} (its child {held.name} has constraints)")
+                continue
             skewed = next((c for c in e.children if _skewed(c.matrix_world)), None)
             if skewed is not None:
                 rep.skip("hierarchy", f"{e.name} (its uneven scale skews {skewed.name})")
@@ -321,6 +341,9 @@ def _fix_hierarchy(objects, opt, rep):
                     continue
                 if _follows_animation(o):
                     rep.skip("hierarchy", f"{o.name} (follows an animated parent)")
+                    continue
+                if _constrained(o):
+                    rep.skip("hierarchy", f"{o.name} (has constraints)")
                     continue
                 if _skewed(o.matrix_world):
                     rep.skip("hierarchy", f"{o.name} (skewed by the uneven scale of a parent)")
@@ -426,7 +449,7 @@ def _fix_transforms(meshes, opt, rep):
             continue
         if not _single_user_mesh(obj, rep, "transforms"):
             continue
-        why = _why_animated(obj)
+        why = _why_animated(obj) or _why_held(obj)
         if why:
             rep.skip("transforms", f"{obj.name} ({why})")
             continue
@@ -494,7 +517,7 @@ def _fix_origins(meshes, opt, rep):
         local = mw.inverted() @ target
         if local.length < 1e-6:
             continue
-        why = _why_animated(obj)
+        why = _why_animated(obj) or _why_held(obj)
         if why:
             rep.skip("origins", f"{obj.name} ({why})")
             continue
