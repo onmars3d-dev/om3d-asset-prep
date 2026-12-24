@@ -199,8 +199,14 @@ class SplitLod(unittest.TestCase):
         self.assertEqual(naming.split_lod("SM_Crate_low_LOD1"), ("SM_Crate_low", 1))
         self.assertEqual(naming.split_lod("SM_Crate.lod2"), ("SM_Crate", 2))
 
+    def test_any_separator_can_stand_before_it(self):
+        self.assertEqual(naming.split_lod("GEO-Crate-lo-LOD1"), ("GEO-Crate-lo", 1))
+        self.assertEqual(naming.split_lod("Crate lo LOD12"), ("Crate lo", 12))
+        self.assertEqual(naming.split_lod("SM__Crate__low__LOD1"), ("SM__Crate__low", 1))
+
     def test_no_suffix_is_lod_zero(self):
-        self.assertEqual(naming.split_lod("SM_Crate_low"), ("SM_Crate_low", 0))
+        for name in ("SM_Crate_low", "SM_CrateLOD1", "LOD1", "KüLOD1"):
+            self.assertEqual(naming.split_lod(name), (name, 0))
 
     def test_with_any_separator(self):
         self.assertEqual(naming.split_lod("SM_Crate-low-LOD1"), ("SM_Crate-low", 1))

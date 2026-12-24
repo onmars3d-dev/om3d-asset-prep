@@ -42,7 +42,7 @@ _ROLE_WORD = re.compile(r"(?i)^(low|lo|lp|lowpoly|high|hi|hp|highpoly)$")
 _HIGH_WORD = re.compile(r"(?i)(?<![a-z])(highpoly|high|hi|hp)(?![a-z])")
 _LOW_OR_HIGH = re.compile(r"(?i)(?<![a-z])(?:lowpoly|low|lo|lp|(highpoly|high|hi|hp))(?![a-z])")
 _NUMBER = re.compile(r"^\d+$")
-_LOD = re.compile(r"^(?P<base>.+?)[\W_]LOD(?P<n>\d+)$", re.IGNORECASE)
+_LOD = re.compile(r"^(?P<base>.+?)[\W_]+LOD(?P<n>\d+)$", re.IGNORECASE)   # any separator
 _UNSAFE_ON_DISK = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
 # Latin letters that Unicode doesn't split into a plain letter and an accent.

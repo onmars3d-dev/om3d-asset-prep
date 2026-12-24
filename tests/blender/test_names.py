@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Rename to Convention and Name Pairs: the names objects end up with."""
+import os
 from unittest import mock
 
 import bpy
@@ -39,6 +40,19 @@ class LodNames(RenameTest):
         self.assertEqual(self.rename(["lid", "lid_LOD1", "lid.LOD2"]),
                          {"lid": "SM_Crate_Lid_low", "lid_LOD1": "SM_Crate_Lid_low_LOD1",
                           "lid.LOD2": "SM_Crate_Lid_low_LOD2"})
+
+    def test_lods_with_another_separator_and_other_suffixes(self):
+        prefs = helpers.prefs()
+        for key, value in (("prefix", "GEO-"), ("separator", "-"), ("low_suffix", "lo"), ("high_suffix", "hi")):
+            self.addCleanup(setattr, prefs, key, getattr(prefs, key))
+            setattr(prefs, key, value)
+        names = {"lid": "GEO-Crate-Lid-lo", "lid_LOD1": "GEO-Crate-Lid-lo-LOD1"}
+        self.assertEqual(self.rename(list(names)), names)
+        self.assertNotIn("name_convention", report.run(bpy.context, "ALL")["issues"])
+        self.fix_only(fix_rename=True)      # nothing left to rename
+        self.assertEqual({o.name for o in bpy.data.objects}, set(names.values()))
+        files = [l[5:].split("|")[0] for l in self.export("UNREAL", dry_run=True) if l.startswith("FILE ")]
+        self.assertEqual([os.path.basename(f) for f in files], ["GEO-Crate.fbx", "GEO-Crate-LOD1.fbx"])
 
 
 class RenamedPairs(RenameTest):
