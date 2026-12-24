@@ -8,6 +8,7 @@ bmesh.new() copy for reporting, or on the edit-mode BMesh to select results.
 """
 import math
 
+import numpy as np
 from mathutils import kdtree
 
 
@@ -187,64 +188,88 @@ def _tri_overlap(a, b, eps):
     return True
 
 
+FEW = 24          # up to this many triangles, comparing them all in Python is the fastest
+PAIRS = 50000     # compared at once
+NO_AREA = 1e-14
+
+
 def _overlapping(tris, eps):
-    """Indices of 2D triangles that overlap at least one other triangle."""
-    n = len(tris)
+    """Indices of 2D triangles that overlap at least one other triangle by more than eps.
+    A triangle without an area, or with a corner that is no number, overlaps nothing."""
+    if len(tris) <= FEW:
+        return _overlapping_few(tris, eps)
+    pts = np.asarray(tris, dtype=np.float64).reshape(-1, 3, 2)
+    side = np.roll(pts, -1, axis=1) - pts
+    length = np.hypot(side[..., 0], side[..., 1])
+    area = 0.5 * np.abs(side[:, 0, 0] * side[:, 1, 1] - side[:, 0, 1] * side[:, 1, 0])
+    keep = np.flatnonzero((np.isfinite(length) & (length > 0)).all(axis=1) & (area > NO_AREA))
+    pts, side, length = pts[keep], side[keep], length[keep]
+    n = len(pts)
     if n < 2:
         return set()
-    boxes = []
-    size = 0.0
-    for t in tris:
-        xs = (t[0][0], t[1][0], t[2][0])
-        ys = (t[0][1], t[1][1], t[2][1])
-        b = (min(xs), min(ys), max(xs), max(ys))
-        boxes.append(b)
-        size += max(b[2] - b[0], b[3] - b[1])
-    cell = max(2.0 * size / n, 1e-9)
-    grid = {}
-    big = []
-    for i, b in enumerate(boxes):
-        x0, x1 = int(math.floor(b[0] / cell)), int(math.floor(b[2] / cell))
-        y0, y1 = int(math.floor(b[1] / cell)), int(math.floor(b[3] / cell))
-        if (x1 - x0) > 32 or (y1 - y0) > 32:
-            big.append(i)
-            continue
-        for gx in range(x0, x1 + 1):
-            for gy in range(y0, y1 + 1):
-                grid.setdefault((gx, gy), []).append(i)
+    lo, hi = pts.min(axis=1), pts.max(axis=1)
+    normal = np.stack((side[..., 1], -side[..., 0]), axis=2) / length[..., None]
+    along = np.einsum("nek,nvk->nev", normal, pts)      # each corner on each edge's normal
+    own_lo, own_hi = along.min(axis=2), along.max(axis=2)
+    hit = np.zeros(n, dtype=bool)
 
-    hit = set()
+    def compare(a, b):
+        """Mark the pairs that overlap: no line along an edge has them on two sides."""
+        near = ((hi[a] > lo[b] + eps) & (hi[b] > lo[a] + eps)).all(axis=1)
+        a, b = a[near], b[near]
+        for _ in range(2):
+            along = np.einsum("nek,nvk->nev", normal[a], pts[b])
+            both = ((own_hi[a] > along.min(axis=2) + eps)
+                    & (along.max(axis=2) > own_lo[a] + eps)).all(axis=1)
+            a, b = b[both], a[both]
+        hit[a] = hit[b] = True
 
-    def test(i, j):
-        """True when triangles i and j overlap (both are then marked)."""
-        bi, bj = boxes[i], boxes[j]
-        if (bi[2] <= bj[0] + eps or bj[2] <= bi[0] + eps or
-                bi[3] <= bj[1] + eps or bj[3] <= bi[1] + eps):
-            return False
-        if _tri_overlap(tris[i], tris[j], eps):
-            hit.add(i)
-            hit.add(j)
-            return True
-        return False
+    # Put every triangle in the cells of a grid it touches, so only cell mates are compared.
+    cell = max(2.0 * (hi - lo).max(axis=1).mean(), 1e-9)
+    first = np.floor(lo / cell).astype(np.int64)
+    span = np.floor(hi / cell).astype(np.int64) - first + 1
+    large = (span > 33).any(axis=1)
+    small = np.flatnonzero(~large)
+    count = span[small].prod(axis=1)
+    tri = np.repeat(small, count)
+    nth = np.arange(len(tri)) - np.repeat(np.cumsum(count) - count, count)
+    wide = span[tri, 0]
+    at = first[tri] + np.stack((nth % wide, nth // wide), axis=1)
+    at -= at.min(axis=0, initial=0)
+    key = at[:, 0] * (at[:, 1].max(initial=0) + 1) + at[:, 1]
+    middle = np.round((lo + hi) / cell * 8)     # parts that lie on each other come together
+    order = np.lexsort((middle[tri, 1], middle[tri, 0], key))
+    tri, key = np.append(tri[order], 0), np.append(key[order], -1)      # -1: past either end
 
-    # Only "does this triangle overlap anything" matters, so each triangle stops at its
-    # first hit. Fully stacked UVs then cost one test per triangle instead of n * n.
-    for idxs in grid.values():
-        if len(idxs) < 2:
-            continue
-        for i in idxs:
-            if i in hit:
-                continue
-            for j in idxs:
-                if j != i and test(i, j):
-                    break
-    for i in big:
-        if i in hit:
-            continue
-        for j in range(n):
-            if j != i and test(i, j):
-                break
-    return hit
+    # Compare each one with the next in its cell, then with the one after that, and so on, until
+    # it overlaps something. So UVs that are fully stacked take a few rounds, not n * n.
+    left, step = np.arange(len(key) - 1), 1
+    while len(left):
+        steps = np.arange(step, step + max(1, min(step, PAIRS // len(left))))
+        me = np.repeat(left[:, None], len(steps), axis=1)
+        ahead = np.minimum(me + steps, len(key) - 1)
+        behind = np.maximum(me - steps, -1)
+        next_, last = key[ahead] == key[me], key[behind] == key[me]
+        back = last & hit[tri[behind]]      # one that isn't marked yet looks ahead itself
+        compare(tri[np.concatenate((me[next_], me[back]))],
+                tri[np.concatenate((ahead[next_], behind[back]))])
+        left = left[(next_ | last)[:, -1] & ~hit[tri[left]]]
+        step += len(steps)
+    for i in np.flatnonzero(large):
+        others = np.flatnonzero(~hit) if hit[i] else np.arange(n)
+        others = others[others != i]
+        compare(np.full(len(others), i), others)
+    return set(keep[hit].tolist())
+
+
+def _overlapping_few(tris, eps):
+    fine = [(i, t) for i, t in enumerate(tris) if NO_AREA < abs(_signed_area_2d(t)) < math.inf]
+    out = set()
+    for x, (i, a) in enumerate(fine):       # x: how many come before it
+        for j, b in fine[:x]:
+            if (i not in out or j not in out) and _tri_overlap(a, b, eps):
+                out.update((i, j))
+    return out
 
 
 def _loop_tris(bm):
@@ -300,18 +325,14 @@ def uv_overlap(bm, eps=1e-7):
     uv = bm.loops.layers.uv.active
     if uv is None:
         return {}
-    groups = {}
-    for lt in _loop_tris(bm):
-        t = tuple((l[uv].uv.x, l[uv].uv.y) for l in lt)
-        if abs(_signed_area_2d(t)) < 1e-14:
-            continue
-        tris, faces = groups.setdefault(lt[0].face.material_index, ([], []))
-        tris.append(t)
-        faces.append(lt[0].face)
+    tris = _loop_tris(bm)
+    pts = np.array([l[uv].uv[:] for lt in tris for l in lt]).reshape(-1, 3, 2)
+    material = np.array([lt[0].face.material_index for lt in tris])
     out = {}
-    for tris, faces in groups.values():
-        for i in sorted(_overlapping(tris, eps)):
-            out[faces[i]] = None
+    for index in np.unique(material):
+        group = np.flatnonzero(material == index)
+        for i in sorted(_overlapping(pts[group], eps)):
+            out[tris[group[i]][0].face] = None
     return {"faces": list(out)}
 
 

@@ -1,9 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Large scenes: Live and the highlight must not get slower with the square of the object
 count. The limits are ratios with a wide margin, so a busy PC doesn't fail them."""
+import math
+import random
 import time
 import timeit
 import types
+import unittest
 
 import bmesh
 import bpy
@@ -188,6 +191,84 @@ class OverlappingVerts(helpers.SceneTest):
         collapsed, listed = self.check_time(0)
         self.assertEqual((none, listed), (0, 61 * 61))
         self.assertLess(collapsed, full * 20)
+
+
+class OverlappingUVs(unittest.TestCase):
+    """Only triangles that are close to each other are compared, many at once. The result is the
+    same as from comparing each one with all the others."""
+    EPS = 1e-7
+
+    def all_against_all(self, tris):
+        def apart(a, b):
+            """True when a line along one of a's edges has the triangles on two sides of it."""
+            for i in range(3):
+                (px, py), (qx, qy) = a[i], a[(i + 1) % 3]
+                nx, ny = qy - py, px - qx
+                size = math.hypot(nx, ny)
+                if size == 0:
+                    return True
+                pa, pb = ([(nx * x + ny * y) / size for x, y in tri] for tri in (a, b))
+                if max(pa) <= min(pb) + self.EPS or max(pb) <= min(pa) + self.EPS:
+                    return True
+            return False
+        return {i for i, a in enumerate(tris) for j, b in enumerate(tris)
+                if i != j and not apart(a, b) and not apart(b, a)}
+
+    def check(self, tris):
+        found = mesh_checks._overlapping(tris, self.EPS)
+        self.assertEqual(sorted(found), sorted(self.all_against_all(tris)))
+        return len(found)
+
+    @staticmethod
+    def sheet(n, size=1.0, at=(0.0, 0.0)):
+        """A clean layout: n x n squares cut in two, that only touch."""
+        step, out = size / n, []
+        for i in range(n):
+            for j in range(n):
+                x, y = at[0] + i * step, at[1] + j * step
+                a, b, c, d = (x, y), (x + step, y), (x + step, y + step), (x, y + step)
+                out += [(a, b, c), (a, c, d)]
+        return out
+
+    def test_a_clean_layout_has_none(self):
+        self.assertEqual(self.check(self.sheet(9)), 0)
+
+    def test_stacked_mirrored_and_shifted_parts(self):
+        part = self.sheet(6)
+        mirrored = [tuple((1 - x, y) for x, y in tri) for tri in part]
+        shifted = [tuple((x + 0.9, y) for x, y in tri) for tri in part]
+        for tris in (part + part, part + mirrored, part + shifted, part * 4):
+            self.assertGreater(self.check(tris), 0)
+
+    def test_everything_under_one_very_large_triangle(self):
+        small = self.sheet(12, size=0.2, at=(0.1, 0.1))
+        large = [((0, 0), (40, 0), (0, 40))]
+        self.assertEqual(self.check(small + large), len(small) + 1)
+        self.assertEqual(self.check(large + small + self.sheet(4, at=(50, 0))), len(small) + 1)
+
+    def test_random_triangles_of_very_different_sizes(self):
+        rng = random.Random(3)
+        for spread in (0.3, 1.5, 3.0):
+            tris = []
+            for _ in range(250):
+                x, y, size = rng.random(), rng.random(), 0.2 * 10 ** -(rng.random() * spread)
+                tris.append(tuple((x + rng.uniform(-size, size), y + rng.uniform(-size, size)) for _ in range(3)))
+            self.assertGreater(self.check(tris), 0)
+
+    def test_triangles_without_a_size_or_a_place_are_left_out(self):
+        line = ((0.2, 0.2), (0.4, 0.4), (0.4, 0.4))
+        nowhere = ((float("nan"), 0), (1, 0), (0, 1))
+        self.assertEqual(mesh_checks._overlapping([line, nowhere] + self.sheet(3), self.EPS), set())
+        self.assertEqual(mesh_checks._overlapping([], self.EPS), set())
+
+    def test_a_dense_layout_is_quick(self):
+        """160,000 triangles, once clean and once stacked twice."""
+        half = self.sheet(200)
+        for tris, share in ((self.sheet(283), 0), (half + half, 1)):
+            start = time.perf_counter()
+            found = mesh_checks._overlapping(tris, self.EPS)
+            self.assertLess(time.perf_counter() - start, 1.5)
+            self.assertEqual(len(found), len(tris) * share)
 
 
 class OverlapCounts(helpers.SceneTest):
