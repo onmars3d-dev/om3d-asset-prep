@@ -153,6 +153,49 @@ class NestedCollections(helpers.SceneTest):
         self.assertEqual(st.lone_lows, "SM_Robot_Leg_low")
 
 
+class NamePairsOnGoodNames(helpers.SceneTest):
+    """Name Pairs leaves what already fits the convention alone."""
+
+    def rename(self, lows, highs, asset="Crate"):
+        """lows and highs: {name: x}. Returns the new names by old name."""
+        objs = {}
+        st = self.scene.om3d_bake_prep
+        st.name_low, st.name_high = helpers.add_collection("Lows"), helpers.add_collection("Highs")
+        st.name_asset = asset
+        for col, names, size in ((st.name_low, lows, 1), (st.name_high, highs, 1.05)):
+            for name, x in names.items():
+                objs[name] = helpers.cube(name, (x, 0, 0), size=size, col=col)
+        helpers.update()
+        bpy.ops.om3d.bake_name_apply()
+        first = {old: o.name for old, o in objs.items()}
+        bpy.ops.om3d.bake_name_apply()
+        self.assertEqual({old: o.name for old, o in objs.items()}, first, "second run")
+        return first
+
+    def test_a_one_piece_prop(self):
+        self.assertEqual(self.rename({"SM_Crate_low": 0}, {"SM_Crate_high": 0}),
+                         {"SM_Crate_low": "SM_Crate_low", "SM_Crate_high": "SM_Crate_high"})
+
+    def test_a_one_piece_prop_with_an_extra_high_and_a_part(self):
+        names = ({"SM_Crate_low": 0, "SM_Crate_Lid_low": 5},
+                 {"SM_Crate_high": 0, "SM_Crate_high_Bolts": 0.1, "SM_Crate_Lid_high": 5})
+        self.assertEqual(self.rename(*names), {name: name for part in names for name in part})
+
+    def test_only_the_case_of_the_asset_differs(self):
+        self.assertEqual(self.rename({"SM_crate_low": 0}, {"SM_crate_high": 0}),
+                         {"SM_crate_low": "SM_Crate_low", "SM_crate_high": "SM_Crate_high"})
+
+    def test_a_second_one_piece_prop_gets_a_part(self):
+        new = self.rename({"SM_Crate_low": 0, "SM_Crate_low.001": 5}, {"Cube": 0, "Cube.001": 5})
+        self.assertEqual(new, {"SM_Crate_low": "SM_Crate_low", "Cube": "SM_Crate_high",
+                               "SM_Crate_low.001": "SM_Crate_Crate_low",
+                               "Cube.001": "SM_Crate_Crate_high"})
+
+    def test_a_prop_of_another_asset_becomes_a_part(self):
+        self.assertEqual(self.rename({"SM_Crate_low": 0}, {"SM_Crate_high": 0}, asset="Dock"),
+                         {"SM_Crate_low": "SM_Dock_Crate_low", "SM_Crate_high": "SM_Dock_Crate_high"})
+
+
 class LinkedNamePairs(helpers.SceneTest):
     """Name Pairs with an object linked from another .blend among the lows or highs."""
 

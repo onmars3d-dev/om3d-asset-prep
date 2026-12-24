@@ -515,23 +515,27 @@ def plan_names(lows, highs, conv, asset, keep_names=True):
     def free(name):
         return name not in taken and name not in used
 
+    def free_pair(part):
+        return free(conv.make(asset, part, "low")) and free(conv.make(asset, part, "high"))
+
     for lo in lows:
         part = ""
-        info = conv.parse(naming.strip_dup_suffix(lo.name)) if lo.library else None
-        if info and info["role"] == "low":   # name its highs so they pair with it
+        info = conv.parse(naming.strip_dup_suffix(lo.name))
+        if lo.library and info and info["role"] == "low":   # name its highs so they pair with it
             entry = NameEntry(lo, lo.name)
             _name_highs(entry, by_low[lo], conv, info["asset"], info["part"], free, used)
             plan.entries.append(entry)
             continue
         if keep_names:
-            info = conv.parse(naming.strip_dup_suffix(lo.name))
             part = ((info["part"] or info["asset"]) if info
                     else naming.part_from_name(lo.name, conv.prefix or "", asset))
-        if not part:
-            counter[0] += 1
-            part = f"Part{counter[0]:02d}"
-        part = naming.numbered(part, lambda p: free(conv.make(asset, p, "low"))
-                               and free(conv.make(asset, p, "high")))
+        if info and not info["part"] and part.lower() == asset.lower() and free_pair(None):
+            part = None   # a one-piece prop that already fits the convention
+        else:
+            if not part:
+                counter[0] += 1
+                part = f"Part{counter[0]:02d}"
+            part = naming.numbered(part, free_pair)
         entry = NameEntry(lo, lo.name if lo.library else conv.make(asset, part, "low"))
         used.add(entry.new_low)
         _name_highs(entry, by_low[lo], conv, asset, part, free, used)
