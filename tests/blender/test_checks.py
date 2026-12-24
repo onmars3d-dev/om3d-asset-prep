@@ -176,12 +176,24 @@ class OneToleranceForEveryScale(CheckTest):
 
 
 class HardEdgesInEditMode(CheckTest):
-    """In Edit Mode the shading can't be read from the mesh, so sharp marks and flat faces are."""
+    """Tab into Edit Mode doesn't change the shading, so it doesn't change the list either."""
 
-    def listed(self, obj, mode):
+    def count(self, obj, mode):
         self.scene.view_layers[0].objects.active = obj
         bpy.ops.object.mode_set(mode=mode)
-        return "hard_no_seam" in self.check()
+        self.check()
+        issue = report.current(self.scene)["issues"].get("hard_no_seam")
+        return issue["objects"][obj.name] if issue else 0
+
+    def listed(self, obj, mode):
+        return self.count(obj, mode) > 0
+
+    def smooth_cube(self):
+        """One UV island, so none of its 12 edges has a UV seam."""
+        cube = self.one_uv_island("SM_Cube_low", lambda bm: bmesh.ops.create_cube(bm, size=1))
+        cube.data.shade_smooth()
+        self.assertEqual(self.count(cube, "OBJECT"), 0)
+        return cube
 
     def one_uv_island(self, name, build):
         obj = helpers.bm_object(name, build)
@@ -202,3 +214,37 @@ class HardEdgesInEditMode(CheckTest):
                 v.co.z = -abs(v.co.x)
         roof = self.one_uv_island("SM_Roof_low", roof)
         self.assertEqual([self.listed(roof, "OBJECT"), self.listed(roof, "EDIT")], [True, True])
+
+    def test_flat_faces_from_a_modifier(self):
+        """Like Shade Auto Smooth: the mesh itself is smooth, its modifier makes the hard edges."""
+        cube = self.smooth_cube()
+        group = bpy.data.node_groups.new("Flat", "GeometryNodeTree")
+        for in_out in ("INPUT", "OUTPUT"):
+            group.interface.new_socket("Geometry", in_out=in_out, socket_type="NodeSocketGeometry")
+        start, flat, end = (group.nodes.new(n) for n in (
+            "NodeGroupInput", "GeometryNodeSetShadeSmooth", "NodeGroupOutput"))
+        flat.inputs["Shade Smooth"].default_value = False
+        group.links.new(start.outputs[0], flat.inputs[0])
+        group.links.new(flat.outputs[0], end.inputs[0])
+        cube.modifiers.new("Flat", "NODES").node_group = group
+        self.assertEqual([self.count(cube, "OBJECT"), self.count(cube, "EDIT")], [12, 12])
+
+    def test_custom_normals(self):
+        """An imported FBX: smooth faces, and the hard edges are in its custom normals."""
+        cube = self.smooth_cube()
+        me = cube.data
+        me.normals_split_custom_set([tuple(p.normal) for p in me.polygons for _ in p.loop_indices])
+        self.assertEqual([self.count(cube, "OBJECT"), self.count(cube, "EDIT")], [12, 12])
+
+    def test_an_edit_in_edit_mode_counts(self):
+        cube = self.smooth_cube()
+        me = cube.data
+        me.normals_split_custom_set([tuple(p.normal) for p in me.polygons for _ in p.loop_indices])
+        self.count(cube, "EDIT")
+        bm = bmesh.from_edit_mesh(me)
+        bmesh.ops.delete(bm, geom=bm.faces[:1], context="FACES")   # 4 of the edges are open now
+        bmesh.update_edit_mesh(me)
+        found = [(self.count(cube, mode), sorted(
+            report._held["geometry"][cube.name]["hard_no_seam"]["lines"])) for mode in ("EDIT", "OBJECT")]
+        self.assertEqual(found[0][0], 8)
+        self.assertEqual(found[0], found[1])

@@ -59,7 +59,7 @@
 - Ctrl+Z after a fix brings the issue list back as it was. Before, Check Scene, Find Pairs, the Name Pairs preview and the exports added no undo step, so one Ctrl+Z emptied their lists too.
 - The highlight has the colour of its swatch. Before, it was drawn lighter: orange came out yellow.
 - Overlapping verts and faces, T-verts and collapsed faces are found at the same size whatever the object's scale, and Fix uses the same rule. Before, verts on top of each other went unnoticed on meshes imported in centimetres (scale 0.01), and on meshes with a scale of 100 small faces counted as collapsed, so Fix could remove them.
-- In Edit Mode, Hard edges, no UV seam leaves out edges between flat shaded faces that lie in one plane, as it does in Object Mode.
+- In Edit Mode, Hard edges, no UV seam lists the same edges as in Object Mode. Before, hard edges from Shade Auto Smooth left the list when you pressed Tab, and edges between flat shaded faces that lie in one plane were added.
 - The issue list and the Dry Run buttons use the space of a normal-width sidebar better: counts are no longer cut off and nearly all issue names fit.
 - Remove Empty Material Slots keeps the materials that are set on the object (slot set to Object). Before, removing an empty slot above such a slot took its material off, and its faces showed another one or none.
 - Batch Export with Group By Collection knows a high by the words in its name (`lid_high`, `Body_HP`), also when the name is off the convention. Before, such a high went into the Unreal file, and into the low file of the bake presets, without a word. Now the Unreal preset skips and lists it, and the bake presets put it in the high file.

@@ -256,38 +256,50 @@ def hard_edge_indices(me):
     return frozenset(int(i) for i in uniq[two][d < mesh_checks.HARD_DOT])
 
 
-def _shading_mesh(obj):
-    """The mesh whose corner normals match what the viewport shades.
-    Shade Auto Smooth (4.1+) is a Smooth by Angle modifier, so its hard edges only
-    exist on the evaluated mesh. That mesh is used when its topology is unchanged
-    (edge indices still line up); otherwise the original mesh is read."""
+def _shown_hard_edges(obj):
+    """Hard edges as the viewport shades them, or None when that can't be read.
+    Shade Auto Smooth (4.1+) is a Smooth by Angle modifier, so its hard edges only exist on
+    the evaluated mesh. That mesh is used when its topology is unchanged (edge indices still
+    line up). Otherwise the object's own mesh is read, except in Edit Mode, where that one
+    is as old as the last time the artist was in Object Mode."""
     me = obj.data
-    if not obj.modifiers:
-        return me
-    try:
-        ev = obj.evaluated_get(bpy.context.evaluated_depsgraph_get()).data
-    except (RuntimeError, ReferenceError, AttributeError):
-        return me
-    if ev is None or not hasattr(ev, "loops"):
-        return me
-    same = ((len(ev.vertices), len(ev.edges), len(ev.loops), len(ev.polygons))
-            == (len(me.vertices), len(me.edges), len(me.loops), len(me.polygons)))
-    return ev if same else me
+    if obj.mode == "EDIT":
+        if topo_draw_running():
+            return None
+        bm = bmesh.from_edit_mesh(me)
+        ev = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        shown = ev.to_mesh()   # ev.data has nothing in it in Edit Mode
+        try:
+            same = ((len(shown.vertices), len(shown.edges), len(shown.polygons))
+                    == (len(bm.verts), len(bm.edges), len(bm.faces)))
+            return hard_edge_indices(shown) if same else None
+        finally:
+            ev.to_mesh_clear()
+    if obj.modifiers:
+        try:
+            ev = obj.evaluated_get(bpy.context.evaluated_depsgraph_get()).data
+        except (RuntimeError, ReferenceError, AttributeError):
+            ev = None
+        if ev is not None and hasattr(ev, "loops") and (
+                (len(ev.vertices), len(ev.edges), len(ev.loops), len(ev.polygons))
+                == (len(me.vertices), len(me.edges), len(me.loops), len(me.polygons))):
+            me = ev
+    return hard_edge_indices(me)
 
 
 def mesh_options(obj, opt):
     """Options for one object's mesh: the two thresholds, sizes in the scene, in the mesh's
-    own units, and its hard edges when that check is on.
-    In Edit Mode the mesh data can be stale, so the check falls back to sharp/flat flags."""
+    own units, and its hard edges when that check is on. Without those the check goes by sharp
+    marks and flat faces."""
     if obj.type != "MESH":
         return opt
     scale = mesh_checks.mesh_scale(obj)
     opt = replace(opt, overlap_tolerance=opt.overlap_tolerance / scale,
                   zero_area_threshold=opt.zero_area_threshold / scale ** 2)
-    if not opt.on("hard_no_seam") or obj.mode == "EDIT":
+    if not opt.on("hard_no_seam"):
         return opt
     try:
-        return replace(opt, hard_edges=hard_edge_indices(_shading_mesh(obj)))
+        return replace(opt, hard_edges=_shown_hard_edges(obj))
     except Exception as exc:  # never break a check over this
         print("OM3D Asset Prep: hard edge read failed on", obj.name, exc)
         return opt
