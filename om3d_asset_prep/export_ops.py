@@ -89,8 +89,9 @@ def settings_from(context, key):
     return s
 
 
-def do_export(context, objects, s, dry_run, op=None):
-    """Plan, then (unless dry_run) write. Returns (lines for the panel, ok)."""
+def do_export(context, objects, s, dry_run, op=None, left_out=()):
+    """Plan, then (unless dry_run) write. Returns (lines for the panel, ok).
+    left_out: [(object name, why)] the caller already took out, to list as skipped."""
     conv = scene_checks.options_from_prefs(context).convention
     if s.root and st_relative_unsaved(context):
         msg = "Save the .blend first, or use an absolute export folder"
@@ -98,6 +99,7 @@ def do_export(context, objects, s, dry_run, op=None):
             op.report({"ERROR"}, msg)
         return [f"ERR {msg}"], False
     p = export.plan(context, objects, conv, s, check_report.current(context.scene))
+    p.skipped += left_out
     if p.errors:
         if op:
             op.report({"ERROR"}, p.errors[0])

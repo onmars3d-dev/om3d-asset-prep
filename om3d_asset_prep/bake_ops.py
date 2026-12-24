@@ -502,7 +502,12 @@ class OM3D_OT_bake_export(bpy.types.Operator):
         s.lods = False
         s.strip_low = False
         objs = [o for p in res.pairs for o in p.lows + p.highs]
-        lines, ok = export_ops.do_export(context, objs, s, self.dry_run, self)
+        # curves and the like never pair up; the export says so
+        objs += [o for o in scene_checks.gather_objects(context, state.scope) if o.type != "MESH"]
+        left_out = [(o.name, "no high to bake from") for p in res.lone_lows for o in p.lows]
+        left_out += [(o.name, "no low to bake onto") for p in res.lone_highs for o in p.highs]
+        left_out += [(o.name, "not named for baking") for o in res.off_convention]
+        lines, ok = export_ops.do_export(context, objs, s, self.dry_run, self, left_out)
         state.export_lines = SEP.join(lines)
         state.export_time = (("Dry run " if self.dry_run else "Exported ")
                              + time.strftime("%H:%M:%S"))

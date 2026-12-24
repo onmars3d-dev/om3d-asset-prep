@@ -319,6 +319,18 @@ class NotAMesh(helpers.SceneTest):
                 self.assertEqual(self.skipped(self.export(preset, dry_run=True)), [
                     "SKIP cable_high: curve, not a mesh: convert it to a mesh first"])
 
+    def test_export_for_baking_lists_them_too(self):
+        for name in ("SM_Lamp_low", "SM_Lamp_high", "SM_Lamp_Cable_low"):
+            helpers.cube(name)
+        self.curve("SM_Lamp_Cable_high", bevel=0.1)
+        self.scene.om3d_bake_prep.scope = "ALL"
+        self.scene.om3d_export.root = self.folder
+        helpers.update()
+        bpy.ops.om3d.bake_export(target="MARMOSET", dry_run=True)
+        self.assertEqual(self.skipped(self.scene.om3d_bake_prep.export_lines.split("\n")), [
+            "SKIP SM_Lamp_Cable_high: curve, not a mesh: convert it to a mesh first",
+            "SKIP SM_Lamp_Cable_low: no high to bake from"])
+
     def test_objects_without_a_surface_are_not_listed(self):
         helpers.cube("SM_Lamp_low")
         self.curve("Path for an array", bevel=0)
@@ -328,6 +340,27 @@ class NotAMesh(helpers.SceneTest):
         helpers.add_object("Rig", bpy.data.armatures.new("Rig"))
         helpers.add_object("Lattice", bpy.data.lattices.new("Lattice"))
         self.assertEqual(self.skipped(self.export(dry_run=True)), [])
+
+
+class ExportForBaking(helpers.SceneTest):
+    """Only complete pairs go into the files. What stays out must not go unnoticed."""
+
+    def test_what_has_no_counterpart_is_listed_in_the_panel_and_in_the_log(self):
+        for name in ("SM_Crate_Body_low", "SM_Crate_Body_high", "pCube3", "SM_Crate_Bolts_high",
+                     "SM_Crate_Handle_low"):
+            helpers.cube(name)
+        self.scene.om3d_bake_prep.scope = "ALL"
+        self.scene.om3d_export.root = self.folder
+        helpers.update()
+        left_out = ["SM_Crate_Handle_low: no high to bake from", "SM_Crate_Bolts_high: no low to bake onto",
+                    "pCube3: not named for baking"]
+        for dry_run in (True, False):
+            with self.subTest(dry_run=dry_run):
+                bpy.ops.om3d.bake_export(target="SUBSTANCE", dry_run=dry_run)
+                lines = self.scene.om3d_bake_prep.export_lines.split("\n")
+                self.assertEqual([line[5:] for line in lines if line.startswith("SKIP ")], left_out)
+        with open(self.path("om3d_export_log.txt"), encoding="utf-8") as log:
+            self.assertIn("\n".join(["Skipped"] + [f"  {text}" for text in left_out]), log.read())
 
 
 class TurnedOffObjects(helpers.SceneTest):
