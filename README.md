@@ -6,7 +6,7 @@ Made by Aunmar at [OnMars3D](https://onmars3d.com). Built with Claude.
 
 ## Requirements
 
-- Blender 4.2 or newer (developed and tested on Blender 5.2)
+- Blender 4.2 or newer (tested on 4.5, 5.2 and 5.3)
 
 ## Install
 
@@ -22,6 +22,7 @@ Bake Prep and Batch Export work from object names, so the add-on uses one conven
 SM_<Asset>_<Part>_low
 SM_<Asset>_<Part>_high
 SM_<Asset>_<Part>_high_<Tag>     (extra highs for the same low, e.g. _high_Bolts)
+SM_<Asset>_<Part>_low_LOD1       (LODs for Unreal: _LOD1, _LOD2 and so on)
 ```
 
 `<Part>` is optional, so a one-piece prop can be `SM_Crate_low`. The prefix, separator and suffixes can be changed in the add-on preferences. Unreal collision meshes (`UCX_`, `UBX_`, `USP_`, `UCP_`) follow Unreal's own rule and are left alone.
@@ -48,11 +49,11 @@ How the list works:
 - Live mode re-checks objects a moment after you edit them.
 - Issues with a safe automatic fix show a fix button when you open them: apply rotation and scale, triangulate n-gons, remove collapsed faces, merge by distance, recalculate flipped normals, delete loose geometry, rename to convention and more.
 
-**Fix mode** applies a set of fixes in one go. Tick what you want, click Preview to see what would change, then Fix. The whole fix is one undo step. Objects never move in the world, and anything the add-on can't fix safely (shared meshes, linked data, mirrored scale unless you allow it) is skipped and listed. That includes animated objects, objects with constraints, and objects with live modifiers whose shape would change, such as Mirror, Array or a Bevel on a scaled object. Apply the modifier first, then run Fix again. Boolean cutters and Shrinkwrap targets do get their rotation and scale applied, as long as the object that uses them keeps its shape.
+**Fix mode** applies a set of fixes in one go. Tick what you want, click Preview to see what would change, then Fix. The whole fix is one undo step. Objects never move in the world, and anything the add-on can't fix safely (shared meshes, linked data, mirrored scale unless you allow it) is skipped and listed. That includes animated objects, objects with constraints, objects with live modifiers whose shape would change (Mirror, Array, a Bevel on a scaled object) and meshes that another object uses in a modifier. Apply the modifier first, then run Fix again. Boolean cutters and Shrinkwrap targets do get their rotation and scale applied, as long as the object that uses them keeps its shape.
 
 ## Bake Prep
 
-**Name Pairs** names an unnamed set of lows and highs for you. Pick the collection with the lows, the collection with the highs and an asset name. Each high is matched to the low its surface sits on, so the old names don't have to match. Preview Names lists every rename first, then Rename Pairs does it as one undo step. Lows get `SM_<Asset>_<Part>_low` (meaningful old names are kept as the part, generic ones like `Cylinder.015` become Part01, Part02...), the main high gets `_high`, and extra pieces like screws get a tag from their old name. Matches that sit close to two lows are marked as worth a look.
+**Name Pairs** names an unnamed set of lows and highs for you. Pick the collection with the lows, the collection with the highs and an asset name. Each high is matched to the low its surface sits on, so the old names don't have to match. Preview Names lists every rename first, then Rename Pairs does it as one undo step. Lows get `SM_<Asset>_<Part>_low` (meaningful old names are kept as the part, generic ones like `Cylinder.015` become Part01, Part02...), the main high gets `_high`, and extra pieces like screws get a tag from their old name. A one-piece prop that is already called `SM_<Asset>_low` keeps that name. Matches that sit close to two lows are marked as worth a look.
 
 **Find Pairs** reads the names and shows:
 
@@ -78,12 +79,12 @@ Exports one FBX per asset into `<folder>/<Asset>/`, grouped by the `<Asset>` par
 
 - Every preset setting can be edited in the panel and is saved in the add-on preferences. Reset Preset puts the defaults back.
 - Each asset is moved to the world origin (bottom center by default) for the export only.
-- Dry Run lists every file with mesh and triangle counts, the objects it skipped, and any Scene Prep warnings for those objects. A real export also writes `om3d_export_log.txt`.
+- Dry Run lists every file with mesh and triangle counts, the objects it skipped and why, and any Scene Prep warnings for the exported objects. A real export also writes `om3d_export_log.txt`.
 - Your scene is never changed. The export works on temporary copies with modifiers applied and deletes them afterwards.
 
 ## Reset
 
-Each panel has a Reset link at the top right that clears its lists without touching the scene. Opening a file also starts all three panels empty, which is handy when you record a tutorial.
+Scene Prep and Bake Prep have a Reset link at the top right that clears their lists without touching the scene. Batch Export has a Clear link above its results. Opening a file also starts all three panels empty, which is handy when you record a tutorial.
 
 ## Scripting
 
@@ -94,6 +95,7 @@ Every button is a regular Blender operator (`om3d.scene_prep_check`, `om3d.scene
 - Name Pairs matches by position. When two lows are nested inside each other a high can sit almost equally close to both. Those matches are flagged so you can check them.
 - Overlapping UVs and overlapping faces are the slowest checks. Live mode skips them on meshes over 5000 faces and keeps the last result. Use the refresh icon to re-check.
 - On meshes over 50,000 faces Live only follows scale, rotation, names and materials. The mesh issues stay as they were, and a line in the panel tells you to run Check Scene again.
+- Batch Export only writes meshes. Curves, text and collection instances are listed as skipped until you convert them. Instances from Geometry Nodes or particles are not in the file either, and you get a warning when an object has them.
 - FBX is the only export format for now.
 
 ## About this tool
