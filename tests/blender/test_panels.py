@@ -147,6 +147,13 @@ class Panels(helpers.SceneTest):
                          "   lid_LOD1: LOD1", "   UCX_SM_Crate_01: collision mesh"):
                 self.assertIn(text, texts)
 
+    def test_the_export_folder_may_be_next_to_the_blend(self):
+        """Blender 4.5 and newer draw a path that starts with // in red when the setting doesn't
+        say it can take one."""
+        prop = self.scene.om3d_export.bl_rna.properties["root"]
+        self.assertTrue(prop.default.startswith("//"))
+        self.assertTrue(prop.is_path_supports_blend_relative)
+
     def test_batch_export(self):
         self.build()
         bpy.ops.om3d.scene_prep_check()

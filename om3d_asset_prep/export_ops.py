@@ -157,6 +157,11 @@ def st_relative_unsaved(context):
 # State
 # --------------------------------------------------------------------------
 
+# Blender 4.5 and newer draw a path that starts with // in red unless its setting says it can
+# take one. Older versions don't know the option.
+_RELATIVE = {"PATH_SUPPORTS_BLEND_RELATIVE"} if bpy.app.version >= (4, 5, 0) else set()
+
+
 class OM3D_AP_ExportState(bpy.types.PropertyGroup):
     scope: bpy.props.EnumProperty(
         name="Scope",
@@ -188,6 +193,7 @@ class OM3D_AP_ExportState(bpy.types.PropertyGroup):
         description="Each asset is moved for the export only; the scene doesn't change")
     root: bpy.props.StringProperty(
         name="Export Folder", subtype="DIR_PATH", default="//export/",
+        options={"ANIMATABLE"} | _RELATIVE,
         description="Files go to <folder>/<Asset>/. // means next to the .blend")
     merge_highs: bpy.props.BoolProperty(
         name="Merge Extra Highs", default=True,

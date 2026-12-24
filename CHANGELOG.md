@@ -77,6 +77,7 @@
 - When an FBX can't be written, the panel, the message and the log say why in one line: `Crate\SM_Crate.fbx: read-only or open in another program`. The other files are written as before. Before, you got a whole Python traceback, spread over a dozen rows in the panel.
 - Preview leaves you in the mode you were in. Before, it took you out of Edit Mode, Sculpt Mode and the paint modes.
 - Fix and Preview no longer list an origin that is already in the right place. Before, with Origin set to Bottom Center or Bounds Center, objects some 10 m away from the world origin or with a scale like 0.01 came back in the list on every run, because of rounding.
+- The Export Folder field is no longer red when its path starts with `//`, like the default. Blender 4.5 and newer mark such a path as an error unless a setting says it can take one.
 - Internal: tests that need Blender live in `tests/blender/`. Its `run_blender_tests.py` says how to run them.
 - Internal: the Name Pairs result list is written and read in one place (`name_rows.py`), with tests.
 - Internal: the check report now lives in `report.py`. Check, Live, the per-issue Refresh and Fix buttons and Batch Export all go through it; the highlight code only draws.
