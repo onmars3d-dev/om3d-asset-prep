@@ -207,6 +207,19 @@ class ComesBack(ExplodeTest):
                     moved = helpers.max_move(verts, helpers.world_verts(bpy.data.objects[name]))
                     self.assertLess(moved, 1e-4, name)
 
+    def test_a_parent_made_in_between(self):
+        """Ctrl+P keeps the location of the child, but counts it from the parent from then on."""
+        self.low("Aaa").rotation_euler.z = 0.5
+        before = self.places()
+        bpy.ops.om3d.bake_explode()
+        for name in ("SM_X_Zzz_high", "SM_X_Part_high", "SM_X_Part_low"):
+            bpy.data.objects[name].select_set(True)
+        bpy.context.view_layer.objects.active = self.low()
+        bpy.ops.object.parent_set(type="OBJECT")
+        self.assertEqual(self.high("Zzz").parent, self.low())
+        bpy.ops.om3d.bake_reset()
+        self.assertLess(max(m.length for m in self.moves(before).values()), 1e-4)
+
 
 class StaysPut(ExplodeTest):
     """Something else than the object's own location decides where it is, or its old place

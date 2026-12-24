@@ -22,6 +22,7 @@ from .placing import FLAT, constrained, cutters, dependents, depth, flat, shaper
 STACKED_PROP = "om3d_stacked_uvs"     # on a low: its overlapping UVs are on purpose
 EXPLODE_PROP = "om3d_explode_offset"  # world offset added by Explode, removed by Reset
 PLACE_PROP = "om3d_explode_place"     # the location before and after Explode, six numbers
+PARENT_PROP = "om3d_explode_parent"   # the parent it had then, if any
 GROUP_PROP = "om3d_bake_group"        # marks collections Bake Groups created
 
 AXES = {"X": 0, "Y": 1, "Z": 2}
@@ -345,6 +346,8 @@ def explode(pairs, axis="X", gap=None):
     for o in places:
         o[EXPLODE_PROP] = tuple(offsets[o])
         o[PLACE_PROP] = before[o] + tuple(o.location)
+        if o.parent is not None:
+            o[PARENT_PROP] = o.parent
     return moved, held
 
 
@@ -357,10 +360,10 @@ def reset_explode(objects):
     old, places = {}, {}
     for o in objects:
         saved = tuple(o.get(PLACE_PROP, ()))
-        if saved[3:] == tuple(o.location):
+        if saved[3:] == tuple(o.location) and o.get(PARENT_PROP) == o.parent:
             old[o] = saved[:3]
         elif o not in lost:
-            # its location was changed since (moved by hand, or a fix on its parent), so take
+            # it was moved by hand, got another parent, or a fix changed its location, so take
             # the offset off again
             places[o] = o.matrix_world.translation - _offset(o)
     for o, location in old.items():
@@ -371,8 +374,9 @@ def reset_explode(objects):
     for o in [*old, *places]:
         moved += _offset(o).length > 1e-9
         del o[EXPLODE_PROP]
-        if PLACE_PROP in o:
-            del o[PLACE_PROP]
+        for prop in (PLACE_PROP, PARENT_PROP):
+            if prop in o:
+                del o[prop]
     return moved
 
 
