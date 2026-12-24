@@ -1,0 +1,308 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Explode and Reset. Every object comes back exactly where it was with the same values, also
+after the exploded file was saved and opened again. A pair that can't promise that stays put."""
+import math
+
+import bpy
+from mathutils import Matrix, Vector
+
+import helpers
+from om3d_asset_prep import bake
+from om3d_asset_prep import naming
+
+VALUES = ("location", "rotation_euler", "rotation_quaternion", "rotation_axis_angle", "scale")
+
+
+class ExplodeTest(helpers.SceneTest):
+    """Three pairs. Part is the one a test changes; Aaa and Zzz are plain cubes."""
+
+    def setUp(self):
+        super().setUp()
+        self.build()
+
+    def build(self):
+        helpers.empty_scene(self)
+        for part, loc, size in (("Aaa", (0.5, 0, 0), 2), ("Part", (1.5, 2, 3), 1),
+                                ("Zzz", (4, 0, 0), 1)):
+            for role in ("low", "high"):
+                helpers.cube(f"SM_X_{part}_{role}", loc, size)
+        self.scene.om3d_bake_prep.scope = "ALL"
+
+    def low(self, part="Part"):
+        return bpy.data.objects[f"SM_X_{part}_low"]
+
+    def high(self, part="Part"):
+        return bpy.data.objects[f"SM_X_{part}_high"]
+
+    def places(self):
+        """{object name: (world matrix, the object's own values)}"""
+        helpers.update()
+        return {o.name: (o.matrix_world.copy(), [tuple(getattr(o, v)) for v in VALUES])
+                for o in bpy.context.scene.objects}
+
+    def moves(self, before):
+        """{object name: how far it moved in the world}. Nothing may have turned or scaled."""
+        out = {}
+        for name, (world, _values) in self.places().items():
+            was = before[name][0]
+            self.assertLess(max(abs(world[i][j] - was[i][j]) for i in range(3) for j in range(3)),
+                            1e-5, f"{name} turned or changed size")
+            out[name] = world.translation - was.translation
+        return out
+
+    def assertBack(self, before):
+        for name, (world, values) in self.places().items():
+            was, old_values = before[name]
+            self.assertEqual(values, old_values, name)
+            self.assertLess(max(abs(world[i][j] - was[i][j]) for i in range(4) for j in range(4)),
+                            1e-4, name)
+            self.assertNotIn(bake.EXPLODE_PROP, bpy.data.objects[name])
+
+    def reopen(self):
+        path = self.path("scene.blend")
+        bpy.ops.wm.save_as_mainfile(filepath=path)
+        bpy.ops.wm.open_mainfile(filepath=path)
+        self.scene = bpy.context.scene
+
+    # parents of several kinds
+
+    def empty(self, name="Parent", loc=(0, 0, 0), rot=(0, 0, 0), scale=(1, 1, 1)):
+        obj = helpers.add_object(name, None)
+        obj.location, obj.rotation_euler, obj.scale = loc, rot, scale
+        return obj
+
+    def bone(self):
+        """An armature with one posed bone."""
+        rig = helpers.add_object("Rig", bpy.data.armatures.new("Rig"))
+        rig.location, rig.rotation_euler = (1, 1, 1), (0.2, 0.3, 0.4)
+        bpy.context.view_layer.objects.active = rig
+        bpy.ops.object.mode_set(mode="EDIT")
+        rig.data.edit_bones.new("Bone").tail = (0, 1, 1)
+        bpy.ops.object.mode_set(mode="OBJECT")
+        rig.pose.bones["Bone"].rotation_quaternion = (0.9, 0.3, 0.2, 0.1)
+        return rig
+
+    def path_curve(self):
+        """A curve whose children follow it."""
+        data = bpy.data.curves.new("Path", "CURVE")
+        data.dimensions, data.use_path, data.use_path_follow = "3D", True, True
+        spline = data.splines.new("NURBS")
+        spline.points.add(4)
+        for i, point in enumerate(spline.points):
+            point.co = (i, i * i, i, 1)
+        data.eval_time = 40
+        return helpers.add_object("Path", data)
+
+    def parent(self, part, to, kind="OBJECT", vertices=(0, 0, 0), bone=""):
+        for obj in (self.low(part), self.high(part)):
+            obj.parent, obj.parent_type = to, kind
+            obj.parent_vertices, obj.parent_bone = vertices, bone
+
+
+class ComesBack(ExplodeTest):
+    def build_cases(self):
+        """{what is special about the pair: how to make it}"""
+        def turned(**values):
+            def make():
+                for key, value in values.items():
+                    setattr(self.low(), key, value)
+            return make
+
+        def crooked_mesh():
+            mesh = helpers.cube("Mesh", (2, 2, 2), 3)
+            mesh.rotation_euler = (0.3, 0.4, 0.5)
+            return mesh
+
+        def on_a_moving_low(**kw):
+            def make():
+                self.low("Zzz").rotation_euler = (0.3, 0.4, 0.5)
+                self.parent("Part", self.low("Zzz"), **kw)
+            return make
+
+        def three_levels():
+            self.parent("Zzz", self.low("Part"))
+            self.parent("Part", self.low("Aaa"))
+            self.low("Aaa").rotation_euler.z, self.low("Aaa").scale = 0.5, (1, 2, 3)
+
+        def far_away():
+            self.parent("Part", self.empty(loc=(1000, 2000, 3), rot=(0.3, 0.4, 0.5)))
+            self.low().matrix_parent_inverse = Matrix.Translation((-900, -1900, 0))
+            self.high().matrix_parent_inverse = self.low().matrix_parent_inverse
+
+        return {
+            "plain": lambda: None,
+            "turned 270 degrees": turned(rotation_euler=(0, 0, math.radians(270))),
+            "turned 720 degrees": turned(rotation_euler=(0, 0, math.radians(720))),
+            "mirrored": turned(scale=(-1, 1, 1)),
+            "quaternion": turned(rotation_mode="QUATERNION",
+                                 rotation_quaternion=(-0.5, 0.5, 0.5, 0.5)),
+            "delta transforms": turned(delta_location=(3, 2, 1), delta_scale=(2, 1, 1),
+                                       delta_rotation_euler=(0.1, 0.2, 0.3)),
+            "uneven parent": lambda: self.parent(
+                "Part", self.empty(loc=(1, 2, 3), rot=(0.3, 0.4, 0.5), scale=(1, 2, 3))),
+            "far away parent": far_away,
+            "three levels of parents": three_levels,
+            "on a low that moves": on_a_moving_low(),
+            "on a vertex": lambda: self.parent("Part", crooked_mesh(), "VERTEX", (3, 0, 0)),
+            "on three vertices": lambda: self.parent("Part", crooked_mesh(), "VERTEX_3", (3, 1, 0)),
+            "on a vertex of a low that moves": on_a_moving_low(kind="VERTEX_3", vertices=(3, 1, 0)),
+            "on a bone": lambda: self.parent("Part", self.bone(), "BONE", bone="Bone"),
+            "on a path": lambda: self.parent("Part", self.path_curve()),
+        }
+
+    def test_every_kind_of_pair(self):
+        for name, make in self.build_cases().items():
+            for reopen in (False, True):
+                with self.subTest(name, reopen=reopen):
+                    self.build()
+                    make()
+                    before = self.places()
+                    bpy.ops.om3d.bake_explode()
+                    moves = self.moves(before)
+                    self.assertGreater(max(m.length for m in moves.values()), 0.5)
+                    for part in ("Aaa", "Part", "Zzz"):   # each low stays with its high
+                        apart = moves[f"SM_X_{part}_low"] - moves[f"SM_X_{part}_high"]
+                        self.assertLess(apart.length, 1e-3, part)
+                    if reopen:
+                        self.reopen()
+                    bpy.ops.om3d.bake_reset()
+                    self.assertBack(before)
+
+    def test_a_parent_that_turned_in_between(self):
+        turntable = self.empty()
+        for frame, angle in ((1, 0), (20, 1.5)):
+            turntable.rotation_euler.z = angle
+            turntable.keyframe_insert("rotation_euler", frame=frame)
+        self.scene.frame_set(1)
+        self.parent("Part", turntable)
+        before = self.places()
+        bpy.ops.om3d.bake_explode()
+        self.scene.frame_set(20)
+        bpy.ops.om3d.bake_reset()
+        self.scene.frame_set(1)
+        self.assertBack(before)
+
+    def test_a_low_the_artist_moved_in_between_keeps_that_move(self):
+        self.parent("Part", self.empty(rot=(0, 0, 0.5), scale=(2, 2, 2)))
+        before = self.places()
+        bpy.ops.om3d.bake_explode()
+        self.low().location.z += 1
+        bpy.ops.om3d.bake_reset()
+        moves = self.moves(before)
+        self.assertLess((moves.pop(self.low().name) - Vector((0, 0, 2))).length, 1e-4)
+        self.assertLess(max(m.length for m in moves.values()), 1e-4)
+
+    def test_fix_in_between(self):
+        """Applying a parent's scale changes the space its children's locations are in."""
+        for settings in ({"fix_transforms": True}, {"fix_flatten": True}):
+            with self.subTest(**settings):
+                self.build()
+                self.low("Aaa").rotation_euler.z, self.low("Aaa").scale = 0.5, (2, 2, 2)
+                self.parent("Part", self.low("Aaa"))
+                before = {o.name: helpers.world_verts(o) for o in self.scene.objects}
+                bpy.ops.om3d.bake_explode()
+                self.fix_only(scope="ALL", **settings)
+                bpy.ops.om3d.bake_reset()
+                for name, verts in before.items():
+                    moved = helpers.max_move(verts, helpers.world_verts(bpy.data.objects[name]))
+                    self.assertLess(moved, 1e-4, name)
+
+
+class StaysPut(ExplodeTest):
+    """Something else than the object's own location decides where it is, or its old place
+    can't be saved with the file."""
+
+    def build_cases(self):
+        def constrained():
+            con = self.low().constraints.new("COPY_LOCATION")
+            con.target, con.influence = self.empty("Target", (5, 5, 5)), 0.5
+
+        def keyed():
+            for frame, x in ((1, 1.5), (20, 9)):
+                self.low().location.x = x
+                self.low().keyframe_insert("location", frame=frame)
+            self.scene.frame_set(1)
+
+        def driven():
+            self.low().driver_add("location", 0).driver.expression = "1.5"
+
+        def squashed():
+            self.parent("Part", self.empty(scale=(0, 1, 1)))
+
+        def override():
+            name, path = self.low().name, self.path("library.blend")
+            bpy.data.libraries.write(path, {self.low()}, fake_user=True)
+            bpy.data.objects.remove(self.low())
+            with bpy.data.libraries.load(path, link=True) as (_src, dst):
+                dst.objects = [name]
+            self.scene.collection.objects.link(dst.objects[0])   # 5.3 wants it in use first
+            helpers.update()
+            dst.objects[0].override_create(remap_local_usages=True)
+            self.assertIsNotNone(self.low().override_library)
+
+        return {"constraints": constrained, "keyframes": keyed, "a driver": driven,
+                "a flat parent": squashed, "a library override": override}
+
+    def test_the_whole_pair_stays_and_the_others_line_up_beside_it(self):
+        for name, make in self.build_cases().items():
+            for reopen in (False, True):
+                with self.subTest(name, reopen=reopen):
+                    self.build()
+                    make()
+                    before = self.places()
+                    bpy.ops.om3d.bake_explode()
+                    moves = self.moves(before)
+                    self.assertLess(moves[self.low().name].length, 1e-6)
+                    self.assertLess(moves[self.high().name].length, 1e-6)
+                    bounds = [bake.world_bounds([self.low(p), self.high(p)])
+                              for p in ("Part", "Aaa", "Zzz")]
+                    for (_lo, hi), (lo, _hi) in zip(bounds, bounds[1:]):
+                        self.assertGreater(lo.x, hi.x)
+                    if reopen:
+                        self.reopen()
+                    bpy.ops.om3d.bake_reset()
+                    self.assertBack(before)
+
+    def test_the_reason_is_given(self):
+        for name, make in self.build_cases().items():
+            with self.subTest(name):
+                self.build()
+                make()
+                helpers.update()
+                pairs = bake.find_pairs(list(self.scene.objects), naming.Convention()).pairs
+                moved, held = bake.explode(pairs)
+                self.assertEqual(moved, 2)
+                self.assertIn(self.low(), held)
+                self.assertTrue(all(held.values()))
+
+    def test_a_pair_it_hangs_under_stays_too(self):
+        """Moving the parent would pull the held low away from its high."""
+        self.low().constraints.new("LIMIT_ROTATION")
+        group = self.empty("Group")
+        group.parent = self.low("Zzz")
+        self.low().parent = group
+        before = self.places()
+        bpy.ops.om3d.bake_explode()
+        moves = self.moves(before)
+        for part in ("Part", "Zzz"):
+            self.assertLess(moves[self.low(part).name].length, 1e-6)
+            self.assertLess(moves[self.high(part).name].length, 1e-6)
+        self.assertGreater(moves[self.low("Aaa").name].length, 0.5)
+        pairs = bake.find_pairs(list(self.scene.objects), naming.Convention()).pairs
+        _moved, held = bake.explode(pairs)
+        self.assertEqual(set(held), {self.low("Part"), self.low("Zzz")})
+
+    def test_a_muted_constraint_does_not_count(self):
+        con = self.low().constraints.new("COPY_LOCATION")
+        con.target, con.mute = self.empty("Target", (5, 5, 5)), True
+        before = self.places()
+        bpy.ops.om3d.bake_explode()
+        self.assertGreater(self.moves(before)[self.low().name].length, 0.5)
+        bpy.ops.om3d.bake_reset()
+        self.assertBack(before)
+
+    def test_a_driver_on_something_else_does_not_count(self):
+        self.low().modifiers.new("Bevel", "BEVEL").driver_add("width").driver.expression = "0.1"
+        before = self.places()
+        bpy.ops.om3d.bake_explode()
+        self.assertGreater(self.moves(before)[self.low().name].length, 0.5)

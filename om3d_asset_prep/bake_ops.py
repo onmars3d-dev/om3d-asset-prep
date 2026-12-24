@@ -393,14 +393,14 @@ class OM3D_OT_bake_explode(bpy.types.Operator):
             run_pairing(context)                  # nothing moves: leave a checked list behind
             self.report({"WARNING"}, "No pairs to explode")
             return {"CANCELLED"}
-        objs = [o for p in res.pairs for o in p.lows + p.highs]
-        if bake.exploded(objs):
-            bake.reset_explode(objs)
-            context.view_layer.update()
-        n = bake.explode(res.pairs, state.explode_axis, state.explode_gap or None)
-        context.view_layer.update()
+        n, held = bake.explode(res.pairs, state.explode_axis, state.explode_gap or None)
         run_pairing(context)
-        self.report({"INFO"}, f"Exploded {n} pairs along {state.explode_axis}")
+        text = f"Exploded {n} pairs along {state.explode_axis}"
+        if held:
+            why = [f"{o.name} ({reason})" for o, reason in held.items()]
+            more = f" and {len(why) - 5} more" if len(why) > 5 else ""
+            text += f". These stay in place with their pair: {', '.join(why[:5])}{more}"
+        self.report({"WARNING" if held else "INFO"}, text)
         return {"FINISHED"}
 
 
@@ -413,7 +413,6 @@ class OM3D_OT_bake_reset(bpy.types.Operator):
     def execute(self, context):
         objs = [o for o in context.scene.objects if bake.EXPLODE_PROP in o]
         n = bake.reset_explode(objs)
-        context.view_layer.update()
         if context.scene.om3d_bake_prep.has_run:
             run_pairing(context)
         self.report({"INFO"}, f"Moved {n} objects back")

@@ -22,6 +22,7 @@ from . import custom_normals
 from . import mesh_checks
 from . import naming
 from . import turned_off
+from .placing import FLAT, constrained, depth, flat
 
 STEPS = (
     ("hierarchy", "Hierarchy"),
@@ -32,9 +33,6 @@ STEPS = (
     ("names", "Names"),
 )
 
-
-# Why an object was skipped, as the fix log words it
-FLAT = "scale is 0 on one axis, here or on a parent"
 
 # Modifiers that give the same result in the world whatever the object's own axes, origin
 # and scale are. Add one only together with a case in tests/blender/test_fix_shape.py.
@@ -189,16 +187,12 @@ def _why_animated(obj):
     return f"its child {child.name} is animated" if child is not None else ""
 
 
-def _constrained(obj):
-    return any(not c.mute and c.influence > 0 for c in obj.constraints)
-
-
 def _why_held(obj, lost):
     """Why something else than obj's own values and its parent's transform decides where obj
     or a child is, or ''. New values would then move it."""
     if obj in lost:
         return turned_off.REASON
-    if _constrained(obj):
+    if constrained(obj):
         return "has constraints"
     if obj.parent is not None and obj.parent_type.startswith("VERTEX"):
         return "parented to a vertex"
@@ -228,22 +222,6 @@ def _why_shape_changes(obj, scaled, referenced):
             continue
         return f"its {m.name} modifier would change the shape; apply the modifier first"
     return "used by a modifier or constraint" if obj in referenced else ""
-
-
-def _depth(obj):
-    d, p = 0, obj.parent
-    while p is not None:
-        d += 1
-        p = p.parent
-    return d
-
-
-def _flat(matrix):
-    """True when a matrix squashes everything onto a plane, line or point (a scale of 0),
-    so it can't be undone or applied without destroying the mesh."""
-    m = matrix.to_3x3()
-    x, y, z = (c.length for c in m.col)
-    return min(x, y, z) < 1e-8 or abs(m.determinant()) < x * y * z * 1e-6
 
 
 def _skewed(matrix):
@@ -314,7 +292,7 @@ def _fix_hierarchy(objects, opt, rep, lost):
         empties |= {o.parent for o in objects if o.parent is not None and o.parent.type == "EMPTY"}
         scope = set(objects)
         referenced = _referenced_objects() if empties else set()
-        for e in sorted(empties, key=_depth, reverse=True):
+        for e in sorted(empties, key=depth, reverse=True):
             if _linked(e):
                 rep.skip("hierarchy", f"{e.name} (linked from a library)")
                 continue
@@ -340,7 +318,7 @@ def _fix_hierarchy(objects, opt, rep, lost):
             if e in lost:
                 rep.skip("hierarchy", f"{e.name} ({turned_off.REASON})")
                 continue
-            held = next((c for c in e.children if _constrained(c)), None)
+            held = next((c for c in e.children if constrained(c)), None)
             if held is not None:
                 rep.skip("hierarchy", f"{e.name} (its child {held.name} has constraints)")
                 continue
@@ -355,7 +333,7 @@ def _fix_hierarchy(objects, opt, rep, lost):
                     _reparent_keep_world(c, e.parent)
                 bpy.data.objects.remove(e, do_unlink=True)
     if opt.flatten:
-        for o in sorted([o for o in objects if _alive(o)], key=_depth, reverse=True):
+        for o in sorted([o for o in objects if _alive(o)], key=depth, reverse=True):
             if o.parent is not None and not _linked(o):
                 if _animated(o):
                     rep.skip("hierarchy", f"{o.name} (animated)")
@@ -363,7 +341,7 @@ def _fix_hierarchy(objects, opt, rep, lost):
                 if _follows_animation(o):
                     rep.skip("hierarchy", f"{o.name} (follows an animated parent)")
                     continue
-                if o in lost or _constrained(o):
+                if o in lost or constrained(o):
                     why = turned_off.REASON if o in lost else "has constraints"
                     rep.skip("hierarchy", f"{o.name} ({why})")
                     continue
@@ -461,7 +439,7 @@ def _fix_transforms(meshes, opt, rep, lost):
         return
     eps = 1e-6
     referenced = _referenced_objects()
-    for obj in sorted(meshes, key=_depth):
+    for obj in sorted(meshes, key=depth):
         basis = obj.matrix_basis.copy()
         loc, rot, scale = basis.decompose()
         has_rot = rot.angle > eps
@@ -483,7 +461,7 @@ def _fix_transforms(meshes, opt, rep, lost):
         if why:
             rep.skip("transforms", f"{obj.name} ({why})")
             continue
-        if _flat(basis) or _flat(obj.matrix_world):
+        if flat(basis) or flat(obj.matrix_world):
             rep.skip("transforms", f"{obj.name} ({FLAT})")
             continue
         negative = basis.to_3x3().determinant() < 0
@@ -525,7 +503,7 @@ def _fix_origins(meshes, opt, rep, lost):
         me.vertices.foreach_get("co", co)
         co = co.reshape(n, 3)
         mw = obj.matrix_world.copy()
-        if _flat(mw):
+        if flat(mw):
             rep.skip("origins", f"{obj.name} ({FLAT})")
             continue
         m = np.array(mw)

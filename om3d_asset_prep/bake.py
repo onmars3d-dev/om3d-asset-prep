@@ -15,9 +15,11 @@ from mathutils import Vector
 from . import mesh_checks
 from . import naming
 from . import turned_off
+from .placing import FLAT, constrained, depth, flat
 
 STACKED_PROP = "om3d_stacked_uvs"     # on a low: its overlapping UVs are on purpose
 EXPLODE_PROP = "om3d_explode_offset"  # world offset added by Explode, removed by Reset
+PLACE_PROP = "om3d_explode_place"     # the location before and after Explode, six numbers
 GROUP_PROP = "om3d_bake_group"        # marks collections Bake Groups created
 
 AXES = {"X": 0, "Y": 1, "Z": 2}
@@ -171,24 +173,35 @@ def mesh_checks_bmesh(obj):
 # Explode / reset
 # --------------------------------------------------------------------------
 
-def _depth(obj):
-    d, p = 0, obj.parent
-    while p is not None:
-        d += 1
-        p = p.parent
-    return d
+def _why_stays(obj, lost):
+    """Why a new location wouldn't move obj, or why Reset couldn't bring it back from a saved
+    file. '' when neither is the case."""
+    if obj in lost:
+        return turned_off.REASON
+    if constrained(obj):
+        return "has constraints"
+    anim = obj.animation_data
+    if anim is not None and (anim.action or anim.nla_tracks
+                             or any(d.data_path == "location" for d in anim.drivers)):
+        return "animated"
+    if obj.override_library is not None:   # the file keeps its new location, not our marker
+        return "library override"
+    return FLAT if flat(obj.matrix_world) else ""
 
 
-def _apply_world(targets):
-    """Give each object its target world matrix. Parents go first, with a scene update
-    after each level, so a child is placed against where its parent really ended up."""
+def _move_to(places):
+    """Bring each object to a place in the world by changing its location, and nothing else.
+    Parents go first, with a scene update after each level, so a child is placed against
+    where its parent really ended up."""
     levels = {}
-    for o, mw in targets.items():
-        levels.setdefault(_depth(o), []).append((o, mw))
+    for o, place in places.items():
+        levels.setdefault(depth(o), []).append((o, place))
     for d in sorted(levels):
-        for o, mw in levels[d]:
-            o.matrix_world = mw
-        bpy.context.view_layer.update()
+        for o, place in levels[d]:
+            # undo what the parent (an object, bone, vertex or path) does to a location
+            undo = o.matrix_basis.to_3x3() @ o.matrix_world.to_3x3().inverted_safe()
+            o.location += undo @ (place - o.matrix_world.translation)
+        turned_off.refresh(bpy.context)
 
 
 def _follows(obj, moving):
@@ -206,75 +219,82 @@ def _offset(obj):
 
 
 def explode(pairs, axis="X", gap=None):
-    """Line pairs up along an axis, each pair's box clear of the last.
-    Returns the number of pairs moved. Run Reset first to start from the original layout.
-    Every moved object records its own world offset, so Reset is exact even when an
-    object is parented to an object from another pair."""
+    """Line pairs up along an axis, each pair's box clear of the last, starting from the
+    original layout. Only locations change, and every object remembers its old one for Reset.
+    A pair with an object that can't be moved like that stays, and the rest line up beside it.
+    Returns (number of pairs moved, {object that can't be moved: why})."""
     i = AXES[axis]
+    reset_explode([o for p in pairs for o in p.lows + p.highs])
     lost = turned_off.refresh(bpy.context)  # fresh world matrices before reading them
     boxes = []
     for p in pairs:
         objs = p.lows + p.highs
         b = world_bounds(objs)
         if b:
-            boxes.append((p, objs, b))
-    if not boxes:
-        return 0
+            boxes.append((objs, b))
+    paired = {o for objs, _b in boxes for o in objs}
+    held = {o: why for objs, _b in boxes for o in objs if (why := _why_stays(o, lost))}
+    for o in list(held):
+        p = o.parent
+        while p is not None:
+            if p in paired:
+                held.setdefault(p, f"would take {o.name} along")
+            p = p.parent
+    go = [(objs, b) for objs, b in boxes if held.keys().isdisjoint(objs)]
+    if not go:
+        return 0, held
     if gap is None or gap <= 0:
-        biggest = max((b[1] - b[0]).length for _p, _o, b in boxes)
-        gap = biggest * 0.25
-    cursor = boxes[0][2][0][i]
+        gap = max((b1 - b0).length for _o, (b0, b1) in boxes) * 0.25
+    ends = [b1[i] for objs, (_b0, b1) in boxes if not held.keys().isdisjoint(objs)]
+    cursor = max(ends) + gap if ends else go[0][1][0][i]
     moved = 0
-    targets = {}
-    offsets = {}
-    for p, objs, (b0, b1) in boxes:
+    places, offsets = {}, {}
+    for objs, (b0, b1) in go:
         delta = Vector((0.0, 0.0, 0.0))
         delta[i] = cursor - b0[i]
         if abs(delta[i]) > 1e-9:
             for o in objs:
-                if o in targets or o in lost:
-                    continue
-                mw = o.matrix_world.copy()
-                mw.translation += delta
-                targets[o] = mw
-                offsets[o] = _offset(o) + delta
+                places[o] = o.matrix_world.translation + delta
+                offsets[o] = delta
             moved += 1
         cursor += (b1[i] - b0[i]) + gap
-    # objects that stay put but hang under one that moves must be pinned in place
-    pinned = {}
-    for p, objs, _b in boxes:
-        for o in objs:
-            if o not in targets and _follows(o, targets):
-                pinned[o] = o.matrix_world.copy()
-    _apply_world({**pinned, **targets})
-    for o in pinned:
-        # a zero offset marks "held in place during Explode", so Reset holds it again
-        if EXPLODE_PROP not in o:
-            o[EXPLODE_PROP] = (0.0, 0.0, 0.0)
-    for o, off in offsets.items():
-        if off.length < 1e-9 and not _follows(o, targets):
-            if EXPLODE_PROP in o:
-                del o[EXPLODE_PROP]
-        else:
-            o[EXPLODE_PROP] = tuple(off)
-    return moved
+    # objects that stay but hang under one that moves are held in place, with an offset of 0
+    for o in [o for o in paired if o not in places and _follows(o, places)]:
+        places[o] = o.matrix_world.translation.copy()
+        offsets[o] = Vector((0.0, 0.0, 0.0))
+    before = {o: tuple(o.location) for o in places}
+    _move_to(places)
+    for o in places:
+        o[EXPLODE_PROP] = tuple(offsets[o])
+        o[PLACE_PROP] = before[o] + tuple(o.location)
+    return moved, held
 
 
 def reset_explode(objects):
     """Undo Explode on these objects. Returns how many moved back."""
-    lost = turned_off.refresh(bpy.context)
-    targets = {}
-    for o in objects:
-        if EXPLODE_PROP in o and o not in lost:
-            mw = o.matrix_world.copy()
-            mw.translation -= _offset(o)
-            targets[o] = mw
-    if not targets:
+    objects = [o for o in objects if EXPLODE_PROP in o]
+    if not objects:
         return 0
-    moved = sum(1 for o in targets if _offset(o).length > 1e-9)
-    _apply_world(targets)
-    for o in targets:
+    lost = turned_off.refresh(bpy.context)
+    old, places = {}, {}
+    for o in objects:
+        saved = tuple(o.get(PLACE_PROP, ()))
+        if saved[3:] == tuple(o.location):
+            old[o] = saved[:3]
+        elif o not in lost:
+            # its location was changed since (moved by hand, or a fix on its parent), so take
+            # the offset off again
+            places[o] = o.matrix_world.translation - _offset(o)
+    for o, location in old.items():
+        o.location = location
+    turned_off.refresh(bpy.context)
+    _move_to(places)
+    moved = 0
+    for o in [*old, *places]:
+        moved += _offset(o).length > 1e-9
         del o[EXPLODE_PROP]
+        if PLACE_PROP in o:
+            del o[PLACE_PROP]
     return moved
 
 
