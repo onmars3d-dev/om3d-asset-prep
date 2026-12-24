@@ -132,6 +132,18 @@ def _other_users(me):
     return me.users - (1 if me.use_fake_user else 0) - 1
 
 
+def _node_inputs(modifier):
+    """The values set on a Geometry Nodes modifier's own inputs."""
+    if modifier.type != "NODES" or modifier.node_group is None:
+        return []
+    ids = [i.identifier for i in modifier.node_group.interface.items_tree
+           if i.item_type == "SOCKET" and i.in_out == "INPUT"]
+    if hasattr(modifier, "properties"):   # as in Blender 5.2; 4.5 has custom properties instead
+        inputs = modifier.properties.inputs
+        return [getattr(getattr(inputs, i, None), "value", None) for i in ids]
+    return [modifier.get(i) for i in ids]
+
+
 def _referenced_objects():
     """Objects some modifier or constraint points at (mirror objects, array offsets,
     constraint targets...). Removing one of those would change other objects."""
@@ -143,6 +155,8 @@ def _referenced_objects():
                     v = getattr(owner, p.identifier, None)
                     if isinstance(v, bpy.types.Object):
                         out.add(v)
+            if isinstance(owner, bpy.types.Modifier):
+                out |= {v for v in _node_inputs(owner) if isinstance(v, bpy.types.Object)}
             for t in getattr(owner, "targets", ()):  # Armature constraint and friends
                 v = getattr(t, "target", None)
                 if isinstance(v, bpy.types.Object):
