@@ -305,7 +305,7 @@ class OM3D_OT_scene_prep_fix(bpy.types.Operator):
         state.fix_has_run = True
         if not self.dry_run:
             context.view_layer.update()
-            check_report.run(context)
+            check_report.run(context, scope)
         self.report({"INFO"}, state.fix_summary)
         return {"FINISHED"}
 

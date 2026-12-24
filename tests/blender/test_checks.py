@@ -14,6 +14,21 @@ class CheckTest(helpers.SceneTest):
         return {issue.key: issue.names.split("\n") for issue in self.prep.issues}
 
 
+class ListAfterFix(CheckTest):
+    def test_it_covers_the_objects_that_were_fixed(self):
+        """Fix has its own scope when a script or the redo panel sets it."""
+        cubes = [helpers.cube(f"SM_{name}_low", (i * 3, 0, 0)) for i, name in enumerate("AB")]
+        for obj in cubes:
+            obj.scale = (2, 2, 2)
+        cubes[1].select_set(False)
+        cubes[0].select_set(True)
+        self.assertEqual(sorted(self.check()["scale_unapplied"]), ["SM_A_low", "SM_B_low"])
+        bpy.ops.om3d.scene_prep_fix(scope="SELECTED")
+        self.assertEqual(self.prep.objects_checked, 1)
+        bpy.ops.om3d.scene_prep_fix()   # the panel's scope, everything
+        self.assertEqual(self.prep.objects_checked, 2)
+
+
 class CollisionMeshes(CheckTest):
     """Unreal collision meshes are never textured or baked, so their UVs don't matter."""
 
