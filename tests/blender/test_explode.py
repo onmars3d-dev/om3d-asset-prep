@@ -456,6 +456,21 @@ class ShapedByAnotherObject(ExplodeTest):
                 bpy.ops.om3d.bake_reset()
                 self.assertBack(before)
 
+    def test_the_cutter_of_the_first_pair_hangs_under_a_part_that_moves(self):
+        """The first pair in line often has nowhere to go."""
+        self.low("Aaa").location = self.high("Aaa").location = (0, 0, 0)
+        cutter = self.cutter(self.high("Aaa"), at=(0, 0, 1))
+        cutter.parent = self.low("Zzz")
+        cutter.matrix_parent_inverse = Matrix.Translation(-self.low("Zzz").location)
+        before, look = self.places(), self.look(self.high("Aaa"))
+        bpy.ops.om3d.bake_explode()
+        moves = self.moves(before)
+        self.assertLess(moves[self.high("Aaa").name].length, 1e-6)
+        self.assertGreater(moves[self.low("Zzz").name].length, 0.1)
+        self.assertSameLook(look, self.look(self.high("Aaa")))
+        bpy.ops.om3d.bake_reset()
+        self.assertBack(before)
+
     def test_a_modifier_that_is_off_does_not_count(self):
         self.cutter(self.high(), self.high("Zzz"))
         mod = self.high().modifiers[0]

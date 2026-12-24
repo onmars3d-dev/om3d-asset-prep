@@ -336,8 +336,7 @@ def explode(pairs, axis="X", gap=None):
             moved += 1
         cursor += (b1[i] - b0[i]) + gap
     # objects that stay but hang under one that moves are held in place, with an offset of 0
-    stay = paired | _helpers([o for objs, _b in boxes for o in objs
-                              if not held.keys().isdisjoint(objs)], shaped_by)
+    stay = paired | _helpers(paired - places.keys(), shaped_by)
     for o in [o for o in stay if o not in places and _follows(o, places)]:
         places[o] = o.matrix_world.translation.copy()
         offsets[o] = Vector((0.0, 0.0, 0.0))
