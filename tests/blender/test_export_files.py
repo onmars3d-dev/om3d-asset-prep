@@ -131,6 +131,28 @@ class ExplodedPairs(helpers.SceneTest):
             self.assertFalse(self.warned(preset), preset)
 
 
+class PresetSettings(helpers.SceneTest):
+    """They live in the add-on preferences. Blender only saves those on exit when they are
+    marked as changed."""
+
+    def setUp(self):
+        super().setUp()
+        self.preset = helpers.prefs().preset_unreal
+        self.addCleanup(setattr, self.preset, "triangulate", False)
+
+    def test_an_edit_in_the_panel_is_saved(self):
+        bpy.context.preferences.is_dirty = False
+        self.preset.triangulate = True
+        self.assertTrue(bpy.context.preferences.is_dirty)
+
+    def test_reset_preset_is_saved(self):
+        self.preset.triangulate = True
+        bpy.context.preferences.is_dirty = False
+        bpy.ops.om3d.export_reset_preset()
+        self.assertFalse(self.preset.triangulate)
+        self.assertTrue(bpy.context.preferences.is_dirty)
+
+
 class NotAMesh(helpers.SceneTest):
     """Curves, text and the like can't go into the FBX as they are."""
 

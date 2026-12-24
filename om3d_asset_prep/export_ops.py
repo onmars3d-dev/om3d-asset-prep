@@ -20,35 +20,43 @@ def _prefs(context):
     return addon.preferences if addon else None
 
 
+def _mark_changed(_self, context):
+    """Blender only saves the preferences on exit when they are marked as changed."""
+    context.preferences.is_dirty = True
+
+
 def _preset_class(key):
     """A preset PropertyGroup whose defaults come from export.PRESET_DEFAULTS[key]."""
     d = export.PRESET_DEFAULTS[key]
+    changed = {"update": _mark_changed}
     ann = {
         "axis_forward": bpy.props.EnumProperty(name="Forward", items=AXIS_ITEMS,
-                                               default=d["axis_forward"]),
-        "axis_up": bpy.props.EnumProperty(name="Up", items=AXIS_ITEMS, default=d["axis_up"]),
+                                               default=d["axis_forward"], **changed),
+        "axis_up": bpy.props.EnumProperty(name="Up", items=AXIS_ITEMS, default=d["axis_up"],
+                                          **changed),
         "global_scale": bpy.props.FloatProperty(name="Scale", default=d["global_scale"],
-                                                min=0.0001, max=10000.0),
+                                                min=0.0001, max=10000.0, **changed),
         "apply_unit_scale": bpy.props.BoolProperty(
-            name="Apply Unit Scale", default=d["apply_unit_scale"],
+            name="Apply Unit Scale", default=d["apply_unit_scale"], **changed,
             description="Bake the scene's unit scale into the file"),
         "smoothing": bpy.props.EnumProperty(
             name="Smoothing",
             items=[("FACE", "Face", "Face smoothing groups"), ("EDGE", "Edge", "Edge smoothing"),
                    ("OFF", "Normals Only", "Write normals only")],
-            default=d["smoothing"]),
-        "triangulate": bpy.props.BoolProperty(name="Triangulate", default=d["triangulate"]),
+            default=d["smoothing"], **changed),
+        "triangulate": bpy.props.BoolProperty(name="Triangulate", default=d["triangulate"],
+                                              **changed),
         "include_high": bpy.props.BoolProperty(
-            name="Include Highs", default=d["include_high"],
+            name="Include Highs", default=d["include_high"], **changed,
             description="Also write SM_<Asset>_high.fbx with the high-poly objects"),
         "collision": bpy.props.BoolProperty(
-            name="UCX_ Collision", default=d["collision"],
+            name="UCX_ Collision", default=d["collision"], **changed,
             description="Export UCX_SM_<Asset>_... collision meshes with their asset"),
         "lods": bpy.props.BoolProperty(
-            name="LODs", default=d["lods"],
+            name="LODs", default=d["lods"], **changed,
             description="Objects ending in _LOD1, _LOD2... go to SM_<Asset>_LOD1.fbx and so on"),
         "strip_low": bpy.props.BoolProperty(
-            name="Drop _low From Names", default=d["strip_low"],
+            name="Drop _low From Names", default=d["strip_low"], **changed,
             description="SM_Crate_Lid_low is written as SM_Crate_Lid (game engine names)"),
     }
     return type(f"OM3D_AP_ExportPreset{key.title()}", (bpy.types.PropertyGroup,),

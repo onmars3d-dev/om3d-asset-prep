@@ -32,6 +32,7 @@
 - Name Pairs leaves a one-piece prop alone when it already fits the convention. Before, `SM_Crate_low` became `SM_Crate_Crate_low`.
 - Merge Extra Highs keeps a high without a material apart from the others. Before, it came out with the first material of another high, so in a bake with IDs from material color the body got the color of its bolts. Its faces now have a material called `NoMaterial` in the FBX.
 - Check Scene leaves the UVs of Unreal collision meshes alone (`UCX_`, `UBX_` and so on). Before, each one was listed as an error for having no UV map, a plain box was listed for hard edges without a UV seam, and Batch Export repeated the warning.
+- Reset Preset sticks when you restart Blender. Before, Blender didn't save it on exit, so your old preset settings were back the next time. In Blender 4.5 the same happened to settings you changed in the panel.
 - Live Update is faster when you only move, rotate or scale an object. A move can't change what is wrong with a mesh, so only the object-level checks (scale, rotation, names) run again and the mesh results are kept. Before, every mesh check ran again after each move.
 - With Live Update off, the green highlight now follows an object you move. Before, it stayed behind at the old position until the next check.
 - The Fix confirm dialogs say what they will change: "Fix 214 visible objects?", "Triangulate n-gons on 3 objects?".
