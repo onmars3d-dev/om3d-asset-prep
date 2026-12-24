@@ -27,9 +27,10 @@
 - The Fix button on a single Collapsed faces issue now uses the Collapsed Face Threshold preference, like the main Fix button.
 - Ctrl+Z (and redo) now clears the green highlight. Before, after Fix and then undo, the highlight kept showing the fixed mesh on top of the un-fixed one. Click Check Scene to bring it back.
 - Explode checks each pair once instead of twice, so it takes about half as long on lows with many UV faces.
+- Internal: tests that need Blender live in `tests/blender/`. Its `run_blender_tests.py` says how to run them.
 - Internal: the Name Pairs result list is written and read in one place (`name_rows.py`), with tests.
 - Internal: the check report now lives in `report.py`. Check, Live, the per-issue Refresh and Fix buttons and Batch Export all go through it; the highlight code only draws.
-- Internal: all naming rules now live in `naming.py`, with tests in `tests/` that run without Blender (`python -m unittest discover -s tests`). No change to the names Rename to Convention, Name Pairs or Batch Export produce.
+- Internal: all naming rules now live in `naming.py`, with tests in `tests/` that run without Blender (`python -m unittest discover -s tests`). Moving them there changed no names.
 
 ## 0.7.1
 - Hard edges, no UV seam now sees hard edges made by Shade Auto Smooth (the Smooth by Angle modifier). Before, those meshes passed the check with 0 hard edges.
