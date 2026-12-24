@@ -194,6 +194,8 @@ def check_pair(pair):
         r, s = _rot_scale(obj)
         if r0.rotation_difference(r).angle > 1e-3 or (s - s0).length > 1e-3 * max(s0.length, 1e-6):
             out.append(f"{obj.name}: rotation/scale differs from {ref.name}")
+    objs = pair.lows + pair.highs
+    out += [f"{o.name}: left behind by Explode" for o in _not_moved_with(objs, objs)]
     return out
 
 
@@ -350,6 +352,21 @@ def explode(pairs, axis="X", gap=None):
         if o.parent is not None:
             o[PARENT_PROP] = o.parent
     return moved, held
+
+
+def _not_moved_with(pair, objects):
+    """The ones of these objects that Explode didn't move along with the objects of their pair."""
+    at = max(map(_offset, pair), key=lambda offset: offset.length)
+    return [o for o in objects if (_offset(o) - at).length > 1e-6 and not _follows(o, pair)]
+
+
+def left_behind(objects, pairs, conv):
+    """After explode(pairs): the objects that belong to one of these pairs by their name, but are
+    out of scope, so they weren't in it and stayed where they were."""
+    paired = {p.base: p.lows + p.highs for p in pairs}
+    rest = find_pairs(set(objects).difference(*paired.values()), conv, check=False)
+    return [o for p in rest.pairs + rest.lone_lows + rest.lone_highs if p.base in paired
+            for o in _not_moved_with(paired[p.base], p.lows + p.highs)]
 
 
 def reset_explode(objects):

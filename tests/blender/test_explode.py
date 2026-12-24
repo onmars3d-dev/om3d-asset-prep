@@ -522,3 +522,58 @@ class ShapedByAnotherObject(ExplodeTest):
             self.assertGreater(moves[self.high(part).name].length, 0.5)
         bpy.ops.om3d.bake_reset()
         self.assertBack(before)
+
+
+class OutOfScope(ExplodeTest):
+    """An extra high that is hidden for a moment isn't in Scope Visible, so its pair moves away
+    without it."""
+
+    def setUp(self):
+        super().setUp()
+        self.bolts = helpers.cube("SM_X_Part_high_Bolts", (1.5, 2, 3.5), 0.2)
+        self.scene.om3d_bake_prep.scope = "VISIBLE"
+        helpers.update()
+
+    def explode(self):
+        """Press Explode. Returns the names of the objects it says it left behind."""
+        bpy.ops.om3d.bake_explode()
+        conv = naming.Convention()
+        shown = [o for o in self.scene.objects if o.visible_get()]
+        pairs = bake.find_pairs(shown, conv, check=False).pairs
+        return [o.name for o in bake.left_behind(self.scene.objects, pairs, conv)]
+
+    def problems(self):
+        """{pair: problems} after Find Pairs, for the pairs that have any"""
+        bpy.ops.om3d.bake_pair()
+        return {p.base: p.problems for p in self.scene.om3d_bake_prep.pairs if p.problems}
+
+    def test_explode_names_it(self):
+        self.assertEqual(self.explode(), [])
+        self.bolts.hide_set(True)
+        bpy.ops.om3d.bake_reset()
+        self.assertEqual(self.explode(), [self.bolts.name])
+
+    def test_find_pairs_names_it_until_reset(self):
+        before = self.places()
+        self.bolts.hide_set(True)
+        bpy.ops.om3d.bake_explode()
+        self.bolts.hide_set(False)
+        problems = self.problems()
+        self.assertEqual(list(problems), ["SM_X_Part"])
+        self.assertIn(self.bolts.name, problems["SM_X_Part"])
+        bpy.ops.om3d.bake_reset()
+        self.assertEqual(self.problems(), {})
+        self.assertBack(before)
+
+    def test_a_child_of_the_pair_moves_along(self):
+        self.bolts.parent = self.high()
+        self.bolts.matrix_parent_inverse = Matrix.Translation(-self.high().location)
+        self.bolts.hide_set(True)
+        self.assertEqual(self.explode(), [])
+
+    def test_one_that_was_hidden_after_explode_is_in_place(self):
+        self.explode()
+        self.bolts.hide_set(True)
+        self.assertEqual(self.explode(), [])
+        self.scene.om3d_bake_prep.explode_axis = "Y"
+        self.assertEqual(self.explode(), [self.bolts.name])

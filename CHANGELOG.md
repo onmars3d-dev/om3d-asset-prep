@@ -69,6 +69,7 @@
 - Live follows an object that gets another name, by hand or from a button in the issue list. Before, the old name stayed in the list and Live no longer saw what you did to the object until the next Check Scene. An object you delete leaves the list too.
 - Your own Low Suffix, High Suffix and Separator from the add-on preferences now work in old names and for LODs and collision meshes too. Before, with the suffixes `lowres` and `highres`, Rename to Convention turned `lid_highres` into a low (`SM_Crate_LidHighres_lowres`). With `-` as separator, Batch Export skipped `SM_Crate-low-LOD1` and left `UCX_SM_Crate_01` out of the file. An LOD can have any character in front of it now, also `lid-LOD1` or `lid LOD1`.
 - Rename to Convention goes by the last low or high word in a name: `high_shelf_low` is a low. Before, any `high`, `hi` or `hp` in the name made it a high.
+- Explode tells you when a high stays behind because it is hidden or not selected, and Find Pairs lists it as a problem until you press Reset. Before, a hidden `SM_Crate_Lid_high_Bolts` stayed at the old place without a word, and could end up there in the bake file.
 - Internal: tests that need Blender live in `tests/blender/`. Its `run_blender_tests.py` says how to run them.
 - Internal: the Name Pairs result list is written and read in one place (`name_rows.py`), with tests.
 - Internal: the check report now lives in `report.py`. Check, Live, the per-issue Refresh and Fix buttons and Batch Export all go through it; the highlight code only draws.

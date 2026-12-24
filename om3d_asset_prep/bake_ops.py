@@ -27,6 +27,11 @@ def _objs(names):
     return [bpy.data.objects[n] for n in names if n in bpy.data.objects]
 
 
+def _first_five(texts):
+    texts = list(texts)
+    return ", ".join(texts[:5]) + (f" and {len(texts) - 5} more" if len(texts) > 5 else "")
+
+
 # --------------------------------------------------------------------------
 # State
 # --------------------------------------------------------------------------
@@ -401,13 +406,16 @@ class OM3D_OT_bake_explode(bpy.types.Operator):
             self.report({"WARNING"}, "No pairs to explode")
             return {"CANCELLED"}
         n, held = bake.explode(res.pairs, state.explode_axis, state.explode_gap or None)
+        left = bake.left_behind(context.view_layer.objects, res.pairs, _conv(context))
         run_pairing(context)
         text = f"Exploded {n} pairs along {state.explode_axis}"
         if held:
-            why = [f"{o.name} ({reason})" for o, reason in held.items()]
-            more = f" and {len(why) - 5} more" if len(why) > 5 else ""
-            text += f". These stay in place with their pair: {', '.join(why[:5])}{more}"
-        self.report({"WARNING" if held else "INFO"}, text)
+            text += (". These stay in place with their pair: "
+                     + _first_five(f"{o.name} ({reason})" for o, reason in held.items()))
+        if left:
+            text += (". Left behind, because they are hidden or not selected: "
+                     + _first_five(o.name for o in left))
+        self.report({"WARNING" if held or left else "INFO"}, text)
         return {"FINISHED"}
 
 
