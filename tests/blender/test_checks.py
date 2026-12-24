@@ -280,6 +280,25 @@ class TVerts(CheckTest):
             coords += [(x, 0, 0), (x + 1, 0, 0), (x + 1, 1, 0), (x, 1, 0)]
         self.assertEqual(self.listed(coords, faces), 0)
 
+    def test_a_vert_near_the_end_of_a_side(self):
+        """Within the Overlap Tolerance of the corner it overlaps that corner, else it is a T-vert.
+        Never neither. The tolerance is 0.1 mm here."""
+        square = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+        for x, y, lists in ((0.05e-3, 0, {"overlapping_verts": 2}),
+                            (0.07e-3, -0.06e-3, {"overlapping_verts": 2}),
+                            (0.07e-3, -0.08e-3, {"tverts": 1}),
+                            (0.15e-3, 0, {"tverts": 1})):
+            with self.subTest(x=x, y=y):
+                self.listed(square + [(x, y, 0), (-1, -1, 0), (0, -2, 0), (1, -1, 0)], [(0, 1, 2, 3), (4, 5, 6, 7)])
+                self.assertEqual({issue.key: issue.count for issue in self.prep.issues
+                                  if issue.key in ("tverts", "overlapping_verts")}, lists)
+                bpy.data.objects.remove(self.scene.objects["SM_Wall_low"])
+
+    def test_a_very_short_edge_at_the_end_of_a_side(self):
+        """A vert that such an edge joins to the corner is detail, like the rows of a thin bevel."""
+        coords = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0.05e-3, 0, 0), (0, -1, 0)]
+        self.assertEqual(self.listed(coords, [(0, 1, 2, 3), (0, 5, 4)]), 0)
+
 
 class VertsWithoutAPlace(CheckTest):
     """A broken file can have verts whose coordinates are no numbers (NaN) or endless."""

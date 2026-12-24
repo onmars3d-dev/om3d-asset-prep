@@ -494,10 +494,8 @@ def tverts(bm, tol=1e-4, angle_eps=0.01):
             if v in found:
                 continue
             for _co, _normal, i, _dist in tree.find_nearest_range(v.co, tol):
-                a, b = border[i].verts
-                along = b.co - a.co
-                length = along.length
-                if v not in (a, b) and tol < (v.co - a.co).dot(along) / length < length - tol:
+                # closer to an end it overlaps that end, which is another check
+                if all((v.co - end.co).length > tol for end in border[i].verts):
                     found[v] = None
                     break
     return {"verts": list(found)}
