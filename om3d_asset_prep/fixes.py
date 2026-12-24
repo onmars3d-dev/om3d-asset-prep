@@ -17,6 +17,7 @@ import bmesh
 import bpy
 from mathutils import Matrix, Vector
 
+from . import bake
 from . import custom_normals
 from . import mesh_checks
 from . import naming
@@ -592,14 +593,20 @@ def _fix_materials(meshes, opt, rep):
                 bpy.data.materials.remove(m)
 
 
-def _asset_for(obj, opt):
+def _asset_for(obj, opt, conv, own):
     if opt.asset_name:
         return naming.token(opt.asset_name) or "Asset"
-    for col in obj.users_collection:
+    for col in own.get(obj, ()):
         if col.name not in ("Collection", "Scene Collection"):
             t = naming.token(col.name)
             if t:
                 return t
+    for col in obj.users_collection:   # only in a bake group: SM_Gun_Grip is asset Gun
+        if col.get(bake.GROUP_PROP):
+            base = naming.strip_dup_suffix(col.name)
+            info = conv.parse(f"{base}{conv.sep or '_'}{conv.low or 'low'}")
+            if info:
+                return info["asset"]
     return "Asset"
 
 
@@ -623,6 +630,7 @@ def _fix_names(objects, opt, rep):
 
     meshes = [o for o in objects if o.type == "MESH" and not _linked(o)]
     if opt.rename:
+        own = bake.own_collections(bpy.context.scene)
         counter = {}
         # lows first, so a high can see which parts have a low
         for obj in sorted(meshes, key=lambda o: naming.role_from_name(o.name) == "high"):
@@ -630,7 +638,7 @@ def _fix_names(objects, opt, rep):
             if naming.is_collision_name(base) or conv.matches(base):
                 continue
             tail = f"{conv.sep or '_'}LOD{lod}" if lod else ""
-            asset = _asset_for(obj, opt)
+            asset = _asset_for(obj, opt, conv, own)
             role = naming.role_from_name(base)
             part, whole = _part(conv, base, asset)
             tag = ""

@@ -289,6 +289,17 @@ def exploded(objects):
 ROOT_NAME = "Bake Groups"
 
 
+def own_collections(scene):
+    """{object: its collections in this scene, by name}. Leaves out the bake groups, which are
+    named after a pair and not after an asset, and the ones Blender makes for physics."""
+    out = {}
+    for col in sorted(scene.collection.children_recursive, key=lambda c: c.name.lower()):
+        if not col.get(GROUP_PROP):
+            for obj in col.objects:
+                out.setdefault(obj, []).append(col)
+    return out
+
+
 def write_bake_groups(scene, pairs, move=False):
     """One collection per pair (named for the Marmoset bake group) under a 'Bake Groups'
     collection. Objects are linked in, so your own collections stay as they are

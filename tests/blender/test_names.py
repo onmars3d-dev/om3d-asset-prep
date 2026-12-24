@@ -84,6 +84,34 @@ class RenamedPairs(RenameTest):
                          {"Crate": "SM_Crate_low", "Crate.001": "SM_Crate_Part01_low"})
 
 
+class RenameAfterBakeGroups(helpers.SceneTest):
+    """Make Bake Groups puts an object in a second collection, named after its pair."""
+
+    def rename_a_new_piece(self, move):
+        """The new name of an object the artist adds next to the grip after grouping."""
+        col = helpers.add_collection("Vehicles")
+        helpers.cube("SM_Gun_Grip_low", col=col)
+        helpers.cube("SM_Gun_Grip_high", col=col)
+        st = self.scene.om3d_bake_prep
+        st.scope, st.groups_move = "ALL", move
+        helpers.update()
+        bpy.ops.om3d.bake_groups()
+        obj = helpers.cube("Trigger")
+        for c in obj.users_collection:
+            c.objects.unlink(obj)
+        for c in self.scene.objects["SM_Gun_Grip_low"].users_collection:
+            c.objects.link(obj)
+        helpers.update()
+        self.fix_only(fix_rename=True)
+        return obj.name
+
+    def test_the_asset_is_the_artists_own_collection(self):
+        self.assertEqual(self.rename_a_new_piece(move=False), "SM_Vehicles_Trigger_low")
+
+    def test_in_a_bake_group_only_the_asset_is_that_of_the_pair(self):
+        self.assertEqual(self.rename_a_new_piece(move=True), "SM_Gun_Trigger_low")
+
+
 class LinkedNamePairs(helpers.SceneTest):
     """Name Pairs with an object linked from another .blend among the lows or highs."""
 

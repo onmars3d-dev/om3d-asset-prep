@@ -47,6 +47,61 @@ class SameFile(helpers.SceneTest):
         self.assertEqual(self.files(), ["Barrel/SM_Barrel.fbx", "Crate/SM_Crate.fbx"])
 
 
+class GroupByCollection(helpers.SceneTest):
+    """The file is named after the collection the artist made. Other collections an object
+    can be in don't count, even when their name comes first in the alphabet."""
+
+    def gun(self, collection):
+        col = helpers.add_collection(collection)
+        for part in ("Grip", "Barrel"):
+            for role in ("low", "high"):
+                helpers.cube(f"SM_Gun_{part}_{role}", col=col)
+        helpers.cube("UCX_SM_Gun_01", col=col)
+
+    def planned(self):
+        """{file: what the dry run says is in it}"""
+        lines = self.export(dry_run=True, group_by="COLLECTION")
+        return dict(line[5:].replace("\\", "/").split("|") for line in lines if line.startswith("FILE "))
+
+    def make_groups(self, **settings):
+        for key, value in settings.items():
+            setattr(self.scene.om3d_bake_prep, key, value)
+        self.scene.om3d_bake_prep.scope = "ALL"
+        helpers.update()
+        bpy.ops.om3d.bake_groups()
+
+    def test_making_bake_groups_does_not_change_the_files(self):
+        for name in ("Weapons", "Armory"):   # after and before SM_Gun... in the alphabet
+            with self.subTest(collection=name):
+                helpers.empty_scene(self)
+                self.gun(name)
+                before = self.planned()
+                self.assertEqual(list(before), [f"{name}/SM_{name}.fbx"])
+                self.make_groups()
+                self.assertEqual(self.planned(), before)
+
+    def test_objects_that_are_only_in_bake_groups_go_by_the_asset_in_their_name(self):
+        self.gun("Weapons")
+        self.make_groups(groups_move=True)   # the collision mesh stays behind in Weapons
+        self.assertEqual(self.planned(), {"Gun/SM_Gun.fbx": "3 meshes, 36 tris"})
+
+    def test_the_collection_of_the_physics_simulation_does_not_count(self):
+        self.gun("Weapons")
+        before = self.planned()
+        obj = self.scene.objects["SM_Gun_Grip_low"]
+        bpy.context.view_layer.objects.active = obj
+        bpy.ops.rigidbody.object_add()
+        self.assertIn("RigidBodyWorld", [c.name for c in obj.users_collection])
+        self.assertEqual(self.planned(), before)
+
+    def test_objects_outside_any_collection_are_skipped_and_listed(self):
+        helpers.cube("SM_Gun_Grip_low")
+        helpers.cube("SM_Gun_Grip_high")
+        self.make_groups()
+        lines = self.export(dry_run=True, group_by="COLLECTION")
+        self.assertIn("SKIP SM_Gun_Grip_low: not in a collection", lines)
+
+
 class TurnedOffObjects(helpers.SceneTest):
     """Blender doesn't evaluate objects that are disabled in viewports or in an excluded
     collection, so their modifiers can't be exported."""

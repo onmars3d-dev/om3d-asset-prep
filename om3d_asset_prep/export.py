@@ -132,6 +132,9 @@ def plan(context, objects, conv, s, scene_report=None):
     lost = turned_off.refresh(context)
     dg = context.evaluated_depsgraph_get()
     groups = {}   # asset -> {"low": [(obj, lod)], "high": [], "col": []}
+    collision = []
+    own = bake.own_collections(context.scene) if s.group_by == "COLLECTION" else {}
+    loose = set(context.scene.collection.objects)
 
     def bucket(asset):
         return groups.setdefault(asset, {"low": [], "high": [], "col": []})
@@ -141,28 +144,20 @@ def plan(context, objects, conv, s, scene_report=None):
             continue
         if naming.is_collision_name(obj.name):
             if s.collision:
-                asset = (obj.users_collection[0].name if s.group_by == "COLLECTION"
-                         and obj.users_collection else conv.collision_asset(obj.name))
-                if not asset:
-                    p.skipped.append((obj.name, "collision name doesn't say which asset"))
-                elif _turned_off(obj, dg, lost):
-                    p.skipped.append((obj.name, OFF_REASON))
-                else:
-                    bucket(asset)["col"].append(obj)
+                collision.append(obj)
             continue
         info, lod, _base = _parse(conv, obj.name)
-        if s.group_by == "COLLECTION":
-            if not obj.users_collection or obj.users_collection[0] == context.scene.collection:
-                p.skipped.append((obj.name, "not in a collection"))
-                continue
-            asset = obj.users_collection[0].name
-            role = info["role"] if info and info["role"] else "low"
-        else:
-            if info is None:
-                p.skipped.append((obj.name, "name doesn't match the convention"))
-                continue
+        if obj in own:
+            asset = own[obj][0].name
+        elif s.group_by == "COLLECTION" and obj in loose:
+            p.skipped.append((obj.name, "not in a collection"))
+            continue
+        elif info is None:
+            p.skipped.append((obj.name, "name doesn't match the convention"))
+            continue
+        else:   # by name, also for an object that is only in a bake group
             asset = info["asset"]
-            role = info["role"] or "low"
+        role = info["role"] if info and info["role"] else "low"
         if lod and not s.lods:
             p.skipped.append((obj.name, f"LOD{lod} (LODs off in this preset)"))
             continue
@@ -170,6 +165,17 @@ def plan(context, objects, conv, s, scene_report=None):
             p.skipped.append((obj.name, OFF_REASON))
             continue
         bucket(asset)[role].append((obj, lod) if role == "low" else obj)
+
+    for obj in collision:
+        asset = own[obj][0].name if obj in own else None
+        if asset not in groups:   # no other mesh in its collection: go by its name
+            asset = conv.collision_asset(obj.name)
+        if not asset:
+            p.skipped.append((obj.name, "collision name doesn't say which asset"))
+        elif _turned_off(obj, dg, lost):
+            p.skipped.append((obj.name, OFF_REASON))
+        else:
+            bucket(asset)["col"].append(obj)
 
     sep = conv.sep or "_"
     for asset in sorted(groups):
