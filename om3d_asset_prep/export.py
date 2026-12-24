@@ -220,7 +220,20 @@ def plan(context, objects, conv, s, scene_report=None):
         if scene_report:
             job.warnings += scene_warnings(scene_report, job.objects)
         p.assets.append(job)
+    _same_files(p)
     return p
+
+
+def _same_files(p):
+    """An error for every two assets that would write the same file. Upper and lower case
+    are the same name on Windows and Mac disks, so SM_Crate.fbx and SM_crate.fbx clash."""
+    owner = {}
+    for job in p.assets:
+        for f in job.files:
+            first = owner.setdefault(f.path.lower(), job.asset)
+            if first != job.asset:
+                p.errors.append(f"{first} and {job.asset} would write the same file "
+                                f"({os.path.basename(f.path)}). Rename one of them")
 
 
 def _name_clashes(job):

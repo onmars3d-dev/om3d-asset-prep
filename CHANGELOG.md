@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Batch Export stops with an error when two assets would write the same file, for example `SM_Crate_low` and `SM_crate_Lid_low`, or collections `Props/Old` and `Props_Old`. Before, the second file replaced the first and both were listed as exported. Rename one of them and export again.
 - Live Update is faster when you only move, rotate or scale an object. A move can't change what is wrong with a mesh, so only the object-level checks (scale, rotation, names) run again and the mesh results are kept. Before, every mesh check ran again after each move.
 - With Live Update off, the green highlight now follows an object you move. Before, it stayed behind at the old position until the next check.
 - The Fix confirm dialogs say what they will change: "Fix 214 visible objects?", "Triangulate n-gons on 3 objects?".
