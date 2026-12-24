@@ -424,7 +424,8 @@ def check_objects(objects, opt=None, geometry_out=None):
         elif n_uv > 1:
             add("uv_multiple", name, n_uv)
 
-        base = naming.strip_dup_suffix(name)
+        # SM_Crate_low_LOD1 is how Batch Export wants an LOD named
+        base, _lod = naming.split_lod(naming.strip_dup_suffix(name))
         if naming.has_dup_suffix(name):
             add("name_duplicate", name)
         if naming.is_junk_name(name, opt.blender_defaults_are_junk):

@@ -571,9 +571,10 @@ def _fix_names(objects, opt, rep):
     if opt.rename:
         counter = {}
         for obj in meshes:
-            base = naming.strip_dup_suffix(obj.name)
+            base, lod = naming.split_lod(naming.strip_dup_suffix(obj.name))
             if naming.is_collision_name(base) or conv.matches(base):
                 continue
+            tail = f"{conv.sep or '_'}LOD{lod}" if lod else ""
             asset = _asset_for(obj, opt)
             role = naming.role_from_name(base)
             part = naming.part_from_name(base, conv.prefix or "", asset,
@@ -581,8 +582,8 @@ def _fix_names(objects, opt, rep):
             if not part:
                 counter[asset] = counter.get(asset, 0) + 1
                 part = f"Part{counter[asset]:02d}"
-            part = naming.numbered(part, lambda p: free(conv.make(asset, p, role), obj.name))
-            planned[obj.name] = conv.make(asset, part, role)
+            part = naming.numbered(part, lambda p: free(conv.make(asset, p, role) + tail, obj.name))
+            planned[obj.name] = conv.make(asset, part, role) + tail
     if opt.strip_duplicates:
         for obj in meshes:
             cur = planned.get(obj.name, obj.name)
