@@ -284,6 +284,21 @@ def _why_held(obj, layout):
     return f"its child {child.name} is parented to a vertex" if child is not None else ""
 
 
+def _verts_in_use(obj, layout):
+    """{number: who} for the verts of obj's mesh that something knows by their number: Hook
+    modifiers and children parented to a vertex. Blender only keeps those numbers right when
+    verts are removed in Edit Mode."""
+    out = {}
+    for m in obj.modifiers:
+        if m.type == "HOOK":
+            out.update(dict.fromkeys(m.vertex_indices, f"its {m.name} modifier is assigned to verts"))
+    for c in layout.children(obj):
+        if c.parent_type.startswith("VERTEX"):
+            numbers = c.parent_vertices[:3 if c.parent_type == "VERTEX_3" else 1]
+            out.update(dict.fromkeys(numbers, f"its child {c.name} is parented to a vertex"))
+    return out
+
+
 def _why_shape_changes(obj, scaled, referenced):
     """Why a new transform or origin would change the shape of this object or another one,
     or '' when it wouldn't. scaled: the object's scale is about to be applied."""
@@ -493,7 +508,7 @@ def _fix_hierarchy(objects, opt, rep, layout):
                 layout.set_parent(o, None)
 
 
-def _fix_mesh(meshes, opt, rep):
+def _fix_mesh(meshes, opt, rep, layout):
     if not (opt.merge_by_distance or opt.delete_loose or opt.recalc_normals
             or opt.dissolve_degenerate or opt.triangulate_ngons):
         return
@@ -503,14 +518,19 @@ def _fix_mesh(meshes, opt, rep):
         if me in done:
             continue
         done.add(me)
-        # Shared and linked meshes are only inspected: the work runs on a copy and is
-        # thrown away, so they are listed as skipped only when there was something to fix.
-        linked = _linked(obj)
+        # The work runs on a copy. When there is a reason why the mesh can't change, the copy is
+        # thrown away, so the object is only listed as skipped when there was something to fix.
         others = _other_users(me)
+        why = ("linked from a library" if _linked(obj)
+               else f"mesh shared with {others} other object(s)" if others > 0 else "")
+        in_use = _verts_in_use(obj, layout)
         notes = []
 
         def work(bm):
+            nonlocal why
             changed = False
+            bm.verts.ensure_lookup_table()
+            held = {i: bm.verts[i] for i in in_use if i < len(bm.verts)}
             scale = mesh_checks.mesh_scale(obj)   # both thresholds are sizes in the scene
             tol = mesh_checks.scaled_tolerance(bm, opt.tolerance / scale)
             zero_area = opt.zero_area / scale ** 2
@@ -566,17 +586,14 @@ def _fix_mesh(meshes, opt, rep):
                     if flipped:
                         notes.append(f"flipped {flipped} faces to face outward")
                         changed = True
-            return changed and not rep.dry_run
+            bm.verts.index_update()
+            why = why or next((in_use[i] for i, v in held.items() if not v.is_valid or v.index != i), "")
+            return changed and not why and not rep.dry_run
 
-        if linked or others > 0:
-            _edit_bmesh(me, lambda bm: work(bm) and False)
-            if notes and linked:
-                rep.skip("mesh", f"{obj.name} (linked from a library)")
-            elif notes:
-                rep.skip("mesh", f"{obj.name} (mesh shared with {others} other object(s))")
-            continue
         _edit_bmesh(me, work)
-        if notes:
+        if notes and why:
+            rep.skip("mesh", f"{obj.name} ({why})")
+        elif notes:
             rep.change("mesh", f"{obj.name}: " + ", ".join(notes))
 
 
@@ -851,7 +868,7 @@ def run_fixes(objects, opt, dry_run=False):
     _fix_hierarchy(objects, opt, rep, layout)
     left = _left(objects, layout)
     meshes = [o for o in left if o.type == "MESH"]
-    _fix_mesh(meshes, opt, rep)
+    _fix_mesh(meshes, opt, rep, layout)
     _fix_transforms(meshes, opt, rep, layout)
     _fix_origins(meshes, opt, rep, layout)
     _fix_materials(meshes, opt, rep)

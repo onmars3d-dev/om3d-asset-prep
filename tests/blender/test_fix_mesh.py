@@ -73,3 +73,64 @@ class MergeByDistance(helpers.SceneTest):
         bpy.data.objects["SM_A_low"].scale = (0.01, 0.01, 0.01)
         self.assertEqual(self.listed(), 4)
         self.assert_after_fix(me, 4, 2)
+
+
+class VertsKnownByNumber(helpers.SceneTest):
+    """A child parented to a vertex and a Hook modifier know their verts by number. When a cleanup
+    removes a vert, the ones after it get another number."""
+
+    def crate(self):
+        """A loose vert, a collapsed face and two quads whose shared edge is split."""
+        d = 0.000005
+        me = bpy.data.meshes.new("SM_Crate_low")
+        me.from_pydata([(5, 5, 5), (3, 0, 0), (3, 0, d), (3, d, 0),
+                        (0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0),
+                        (1, 0, 0), (2, 0, 1), (2, 1, 1), (1, 1, 0)],
+                       [], [(1, 2, 3), (4, 5, 6, 7), (8, 9, 10, 11)])
+        return helpers.add_object("SM_Crate_low", me)
+
+    def on_a_vertex(self, parent, number, kind="VERTEX"):
+        child = helpers.add_object("Handle", None)
+        child.parent, child.parent_type, child.parent_vertices = parent, kind, (number, 1, 0)
+        helpers.update()
+        return child
+
+    def assert_left_alone(self, obj, why, look, **settings):
+        """look() stays the same, and Fix and Preview list obj as skipped."""
+        self.prep.scope = "ALL"
+        verts, before = len(obj.data.vertices), look()
+        lines = self.fix_only(**settings)
+        self.assertLess(helpers.max_move(before, look()), 1e-6)
+        self.assertEqual(lines, f"Skipped, mesh cleanup: SM_Crate_low ({why})")
+        self.assertEqual(len(obj.data.vertices), verts)
+        bpy.ops.om3d.scene_prep_fix(dry_run=True)
+        self.assertEqual(self.prep.fix_lines, lines)
+
+    def test_a_child_on_a_vertex(self):
+        for cleanup in ("fix_loose", "fix_merge", "fix_degenerate"):
+            for kind in ("VERTEX", "VERTEX_3"):
+                with self.subTest(cleanup=cleanup, kind=kind):
+                    helpers.empty_scene(self)
+                    obj = self.crate()
+                    child = self.on_a_vertex(obj, 10, kind)
+                    self.assert_left_alone(obj, "its child Handle is parented to a vertex",
+                                           lambda: [child.matrix_world.translation.copy()], **{cleanup: True})
+
+    def test_a_hook(self):
+        obj = self.crate()
+        hook = obj.modifiers.new("Hook", "HOOK")
+        hook.object = helpers.add_object("Pull", None)
+        hook.object.location.z = 1
+        hook.vertex_indices_set([10])
+        self.assert_left_alone(obj, "its Hook modifier is assigned to verts",
+                               lambda: self.look(obj)[0][-3:], fix_loose=True)
+
+    def test_a_fix_that_keeps_the_numbers_runs(self):
+        me = bpy.data.meshes.new("SM_Crate_low")
+        me.from_pydata([(0, 0, 0), (2, 0, 0), (2, 1, 0), (1, 2, 0), (0, 1, 0), (5, 5, 5)], [], [range(5)])
+        child = self.on_a_vertex(helpers.add_object("SM_Crate_low", me), 3)
+        before = child.matrix_world.translation.copy()
+        self.prep.scope = "ALL"
+        self.assertEqual(self.fix_only(fix_loose=True, fix_triangulate=True),
+                         "Mesh cleanup: SM_Crate_low: deleted 1 loose verts/edges, triangulated 1 n-gons")
+        self.assertLess((child.matrix_world.translation - before).length, 1e-6)
