@@ -2,6 +2,8 @@
 """Large scenes: Live and the highlight must not get slower with the square of the object
 count. The limits are ratios with a wide margin, so a busy PC doesn't fail them."""
 import time
+import timeit
+import types
 
 import bpy
 
@@ -64,3 +66,55 @@ class LiveDuringFix(helpers.SceneTest):
         self.assertTrue({"SM_A_low", "SM_B_low"} <= live._dirty, live._dirty)
         self.assertFalse({"SM_C_low", late.name} & live._dirty, live._dirty)
         self.assertEqual(b.data, a.data)
+
+
+class HighlightRedraw(helpers.SceneTest):
+    """The highlight's work on every viewport redraw. There is no 3D View in background
+    mode, so the two functions are called with a stand-in for the context."""
+
+    def redraw(self):
+        view = types.SimpleNamespace(scene=self.scene, space_data=None)
+        return overlay.placement(self.scene, overlay._visible_names(view))
+
+    def redraw_time(self, n, broken):
+        helpers.empty_scene(self)
+        many_cubes(n)
+        if broken:
+            for obj in self.scene.objects:   # an n-gon on every object
+                obj.data.clear_geometry()
+                obj.data.from_pydata([(0, 0, 0), (1, 0, 0), (2, 1, 0), (1, 2, 0), (0, 1, 0)], [],
+                                     [(0, 1, 2, 3, 4)])
+        helpers.update()
+        if broken:
+            report.run(bpy.context)
+        else:   # what the report holds for meshes without problems
+            overlay.show(self.scene, {o.name: {} for o in self.scene.objects})
+        best = float("inf")
+        for _ in range(3):
+            start = time.perf_counter()
+            where = self.redraw()
+            best = min(best, time.perf_counter() - start)
+        self.assertEqual(len(where), n if broken else 0)
+        return best
+
+    def test_clean_objects_cost_next_to_nothing(self):
+        cost = self.redraw_time(1500, broken=False)
+        scan = min(timeit.repeat(lambda: [o.name for o in self.scene.objects], number=1, repeat=3))
+        self.assertLess(cost, scan * 10)
+
+    def test_cost_grows_with_the_object_count_not_its_square(self):
+        small, large = self.redraw_time(300, broken=True), self.redraw_time(2400, broken=True)
+        self.assertLess(large, small * 8 * 2.5)   # 8 times the objects; squared would be 64
+
+    def test_the_highlight_follows_moved_and_hidden_objects(self):
+        self.redraw_time(3, broken=True)
+        before = self.redraw()
+        obj = self.scene.objects["SM_A_P0001_low"]
+        obj.location.x += 1
+        helpers.update()
+        after = self.redraw()
+        self.assertEqual([n for n, _m in after], [n for n, _m in before])
+        self.assertNotEqual(after, before)
+        obj.hide_set(True)
+        helpers.update()
+        self.assertEqual(len(self.redraw()), 2)

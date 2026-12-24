@@ -105,9 +105,13 @@ def _visible_names(context):
     space = context.space_data
     scene = context.scene
     out = set()
-    for name in CACHE["geometry"]:
-        obj = scene.objects.get(name)
-        if obj is None:
+    # Runs on every redraw: one pass over the scene, and none when there is nothing to draw
+    wanted = {name for name, per_key in CACHE["geometry"].items() if per_key}
+    if not wanted:
+        return frozenset()
+    for obj in scene.objects:
+        name = obj.name
+        if name not in wanted:
             continue
         try:
             vis = obj.visible_get(viewport=space)
@@ -121,12 +125,10 @@ def _visible_names(context):
 def placement(scene, names):
     """Where the named objects are right now. The batches hold world positions, so they
     are rebuilt whenever this changes: an object moved, was hidden, or came back."""
-    out = []
-    for name in sorted(names):
-        obj = scene.objects.get(name)
-        if obj is not None:
-            out.append((name, tuple(tuple(row) for row in obj.matrix_world)))
-    return tuple(out)
+    if not names:
+        return ()
+    return tuple(sorted((obj.name, tuple(tuple(row) for row in obj.matrix_world))
+                        for obj in scene.objects if obj.name in names))
 
 
 def _build(context, state, visible):
@@ -135,12 +137,11 @@ def _build(context, state, visible):
     verts_only = _style(context) == "VERTS"
     tris, lines, points = [], [], []
     scene = context.scene
-    for name, per_key in CACHE["geometry"].items():
-        if name not in visible:
+    for obj in scene.objects:
+        if obj.name not in visible:
             continue
-        obj = scene.objects.get(name)
         mw = obj.matrix_world
-        for key, g in per_key.items():
+        for key, g in CACHE["geometry"][obj.name].items():
             if key not in shown:
                 continue
             if verts_only:
