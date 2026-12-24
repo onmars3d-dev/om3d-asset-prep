@@ -294,6 +294,8 @@ class OM3D_OT_scene_prep_fix(bpy.types.Operator):
             return {"CANCELLED"}
         state = context.scene.om3d_scene_prep
         scope = state.scope if self.scope == "PANEL" else self.scope
+        active = context.view_layer.objects.active
+        mode = active.mode if active is not None else "OBJECT"   # EDIT, SCULPT, WEIGHT_PAINT...
         if context.mode != "OBJECT":
             bpy.ops.object.mode_set(mode="OBJECT")
         objs = scene_checks.gather_objects(context, scope)
@@ -303,6 +305,11 @@ class OM3D_OT_scene_prep_fix(bpy.types.Operator):
             # Keep the undo step: Ctrl+Z rolls back anything done before the error.
             self.report({"ERROR"}, f"Fix stopped: {exc}. Ctrl+Z undoes what ran.")
             return {"FINISHED"}
+        finally:
+            # Only after Preview. Fix stays in Object Mode, because in Edit Mode Ctrl+Z only
+            # takes back changes to the mesh.
+            if self.dry_run and mode != "OBJECT":
+                bpy.ops.object.mode_set(mode=mode)
         state.fix_lines = SEP.join(rep.lines())
         state.fix_summary = rep.summary()
         state.fix_was_preview = self.dry_run

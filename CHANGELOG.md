@@ -74,6 +74,7 @@
 - The Rename to convention button of an issue only uses the Asset name you typed while Rename to Convention is ticked, and its dialog names that asset. Before, a name typed earlier still counted after you unticked it, and the objects of another prop were named after it.
 - Merge by Distance, Delete Loose Geometry and Remove Collapsed Faces keep children on their vertex. When a child is parented to a vertex of the mesh, or a Hook modifier is assigned to some, and the cleanup would give those verts another number, the mesh is skipped and listed. Before, the child jumped to another vertex and the hook pulled other verts.
 - When an FBX can't be written, the panel, the message and the log say why in one line: `Crate\SM_Crate.fbx: read-only or open in another program`. The other files are written as before. Before, you got a whole Python traceback, spread over a dozen rows in the panel.
+- Preview leaves you in the mode you were in. Before, it took you out of Edit Mode, Sculpt Mode and the paint modes.
 - Internal: tests that need Blender live in `tests/blender/`. Its `run_blender_tests.py` says how to run them.
 - Internal: the Name Pairs result list is written and read in one place (`name_rows.py`), with tests.
 - Internal: the check report now lives in `report.py`. Check, Live, the per-issue Refresh and Fix buttons and Batch Export all go through it; the highlight code only draws.

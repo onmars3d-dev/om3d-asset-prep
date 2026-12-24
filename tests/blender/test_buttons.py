@@ -4,6 +4,7 @@
 A click passes True as the second argument, which is what makes Blender fill in the
 settings that aren't given from the operator's last run. A plain call from a script doesn't.
 """
+import bmesh
 import bpy
 
 import helpers
@@ -148,3 +149,31 @@ class UndoSteps(helpers.SceneTest):
     def reports(self):
         scene = bpy.context.scene
         return scene.om3d_export.lines, scene.om3d_bake_prep.export_lines
+
+
+class PreviewInAnotherMode(helpers.SceneTest):
+    """Preview says that nothing is changed, and that goes for the mode you are in too."""
+
+    def setUp(self):
+        super().setUp()
+        self.obj = helpers.cube("SM_A_low")
+        self.obj.scale = (2, 2, 2)
+        self.obj.select_set(True)
+        bpy.context.view_layer.objects.active = self.obj
+        self.prep.scope = "ALL"
+
+    def test_you_stay_in_the_mode(self):
+        for mode in ("EDIT", "SCULPT", "WEIGHT_PAINT", "OBJECT"):
+            with self.subTest(mode=mode):
+                bpy.ops.object.mode_set(mode=mode)
+                bpy.ops.om3d.scene_prep_fix(dry_run=True)
+                self.assertEqual(self.obj.mode, mode)
+                self.assertIn("SM_A_low: applied scale", self.prep.fix_lines)
+
+    def test_it_sees_what_you_did_in_edit_mode(self):
+        bpy.ops.object.mode_set(mode="EDIT")
+        bmesh.from_edit_mesh(self.obj.data).verts.new((5, 5, 5))
+        self.prep.fix_loose = True
+        bpy.ops.om3d.scene_prep_fix(dry_run=True)
+        self.assertIn("deleted 1 loose verts/edges", self.prep.fix_lines)
+        self.assertEqual(len(bmesh.from_edit_mesh(self.obj.data).verts), 9)
