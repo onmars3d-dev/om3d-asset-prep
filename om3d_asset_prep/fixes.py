@@ -24,7 +24,7 @@ from . import custom_normals
 from . import mesh_checks
 from . import naming
 from . import turned_off
-from .placing import FLAT, constrained, depth, flat
+from .placing import FLAT, constrained, depth, flat, pointers
 
 STEPS = (
     ("hierarchy", "Hierarchy"),
@@ -136,18 +136,6 @@ def _other_users(me):
     return me.users - (1 if me.use_fake_user else 0) - 1
 
 
-def _node_inputs(modifier):
-    """The values set on a Geometry Nodes modifier's own inputs."""
-    if modifier.type != "NODES" or modifier.node_group is None:
-        return []
-    ids = [i.identifier for i in modifier.node_group.interface.items_tree
-           if i.item_type == "SOCKET" and i.in_out == "INPUT"]
-    if hasattr(modifier, "properties"):   # as in Blender 5.2; 4.5 has custom properties instead
-        inputs = modifier.properties.inputs
-        return [getattr(getattr(inputs, i, None), "value", None) for i in ids]
-    return [modifier.get(i) for i in ids]
-
-
 def _referenced_objects(leave_out=()):
     """Objects some modifier or constraint points at (mirror objects, array offsets,
     constraint targets...). Removing one of those would change other objects.
@@ -155,17 +143,7 @@ def _referenced_objects(leave_out=()):
     out = set()
     for o in bpy.data.objects:
         for owner in [m for m in o.modifiers if m.type not in leave_out] + list(o.constraints):
-            for p in owner.bl_rna.properties:
-                if p.type == "POINTER" and p.identifier != "rna_type":
-                    v = getattr(owner, p.identifier, None)
-                    if isinstance(v, bpy.types.Object):
-                        out.add(v)
-            if isinstance(owner, bpy.types.Modifier):
-                out |= {v for v in _node_inputs(owner) if isinstance(v, bpy.types.Object)}
-            for t in getattr(owner, "targets", ()):  # Armature constraint and friends
-                v = getattr(t, "target", None)
-                if isinstance(v, bpy.types.Object):
-                    out.add(v)
+            out |= {v for v in pointers(owner) if isinstance(v, bpy.types.Object)}
     return out
 
 

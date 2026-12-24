@@ -5,7 +5,7 @@ import math
 
 import bmesh
 import bpy
-from mathutils import Euler, Vector, kdtree
+from mathutils import Euler, Vector
 
 import helpers
 from om3d_asset_prep import fixes
@@ -17,26 +17,6 @@ SOLVERS = [i.identifier for i in bpy.types.BooleanModifier.bl_rna.properties["so
 
 
 class ReadByAnotherObject(helpers.SceneTest):
-    def look(self, obj):
-        """What the object looks like: verts in the object's space, and its number of faces."""
-        helpers.update()
-        ev = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
-        me = ev.to_mesh()
-        out = [v.co.copy() for v in me.vertices], len(me.polygons)
-        ev.to_mesh_clear()
-        return out
-
-    def assertSameLook(self, before, after):
-        """Same verts, in any order: a Boolean can number them another way."""
-        (a, faces_a), (b, faces_b) = before, after
-        self.assertEqual((len(a), faces_a), (len(b), faces_b))
-        for here, there in ((a, b), (b, a)):
-            kd = kdtree.KDTree(len(there))
-            for i, co in enumerate(there):
-                kd.insert(co, i)
-            kd.balance()
-            self.assertLess(max(kd.find(co)[2] for co in here), 1e-4)
-
     def fix_and_compare(self, user, target, applied, **settings):
         """Fix, then check that nothing looks different and whether the target was done."""
         before, own = self.look(user), helpers.world_verts(target)

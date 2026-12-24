@@ -306,3 +306,186 @@ class StaysPut(ExplodeTest):
         before = self.places()
         bpy.ops.om3d.bake_explode()
         self.assertGreater(self.moves(before)[self.low().name].length, 0.5)
+
+
+class ShapedByAnotherObject(ExplodeTest):
+    """Boolean cutters, mirror objects and so on shape a part from where they are. Exploded, the
+    part must look the same, or the bake file is wrong."""
+
+    def cutter(self, *users, name="Cutter", at=(1.5, 2, 3.5)):
+        obj = helpers.cube(name, at, 0.4)
+        for user in users:
+            user.modifiers.new(name, "BOOLEAN").object = obj
+        return obj
+
+    def mirror(self, *users):
+        plane = self.empty("Mirror", (1.8, 2, 3))
+        for user in users:
+            user.modifiers.new("Mirror", "MIRROR").mirror_object = plane
+
+    def moving_cases(self):
+        def two_for_a_collection():
+            cutters = helpers.add_collection("Cutters")
+            for i, x in enumerate((1.3, 1.7)):
+                helpers.cube(f"Cutter {i}", (x, 2, 3.5), 0.2, cutters)
+            mod = self.high().modifiers.new("Cut", "BOOLEAN")
+            mod.operand_type, mod.collection = "COLLECTION", cutters
+
+        def under_the_high():
+            cutter = self.cutter(self.high(), at=(0, 0, 0.5))
+            cutter.parent = self.high()
+
+        def under_a_turned_empty():
+            cutter = self.cutter(self.high(), at=(1, 0, 0))
+            cutter.parent = self.empty(loc=(1.5, 1, 3.5), rot=(0, 0, math.pi / 2), scale=(1, 2, 1))
+
+        def with_its_own_cutter():
+            self.cutter(self.cutter(self.high()), name="Small", at=(1.7, 2.2, 3.45))
+
+        def picked_in_geometry_nodes():
+            group = bpy.data.node_groups.new("Join", "GeometryNodeTree")
+            group.interface.new_socket("Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
+            pick = group.interface.new_socket("Extra", in_out="INPUT", socket_type="NodeSocketObject")
+            group.interface.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
+            start, info, join, end = [group.nodes.new(n) for n in (
+                "NodeGroupInput", "GeometryNodeObjectInfo", "GeometryNodeJoinGeometry",
+                "NodeGroupOutput")]
+            info.transform_space = "RELATIVE"
+            group.links.new(start.outputs[1], info.inputs["Object"])
+            group.links.new(start.outputs[0], join.inputs[0])
+            group.links.new(info.outputs["Geometry"], join.inputs[0])
+            group.links.new(join.outputs[0], end.inputs[0])
+            mod = self.high().modifiers.new("Join", "NODES")
+            mod.node_group = group
+            extra = helpers.cube("Extra", (1.5, 2, 3.8), 0.4)
+            if hasattr(mod, "properties"):   # as in Blender 5.2
+                getattr(mod.properties.inputs, pick.identifier).value = extra
+            else:
+                mod[pick.identifier] = extra
+            self.high().update_tag()
+
+        def hidden():
+            self.cutter(self.high()).hide_viewport = True
+
+        return {"a cutter": lambda: self.cutter(self.high()),
+                "a cutter for the low and the high": lambda: self.cutter(self.low(), self.high()),
+                "a hidden cutter": hidden,
+                "a collection of cutters": two_for_a_collection,
+                "a cutter parented to the high": under_the_high,
+                "a cutter parented to something that stays": under_a_turned_empty,
+                "a cutter with its own cutter": with_its_own_cutter,
+                "a mirror object": lambda: self.mirror(self.low(), self.high()),
+                "an object picked in Geometry Nodes": picked_in_geometry_nodes}
+
+    def test_what_only_shapes_this_pair_moves_with_it(self):
+        for name, make in self.moving_cases().items():
+            for reopen in (False, True):
+                with self.subTest(name, reopen=reopen):
+                    self.build()
+                    make()
+                    before, look = self.places(), self.look(self.high())
+                    self.assertGreater(len(look[0]), 8)
+                    for axis in "YX":   # a second Explode starts from the original layout
+                        self.scene.om3d_bake_prep.explode_axis = axis
+                        bpy.ops.om3d.bake_explode()
+                        self.assertGreater(self.moves(before)[self.high().name].length, 0.3)
+                        self.assertSameLook(look, self.look(self.high()))
+                    if reopen:
+                        self.reopen()
+                    bpy.ops.om3d.bake_reset()
+                    self.assertBack(before)
+                    self.assertSameLook(look, self.look(self.high()))
+
+    def test_the_bake_file_has_the_cut(self):
+        self.cutter(self.high())
+        look = self.look(self.high())
+        self.scene.om3d_export.root = self.folder
+        self.scene.om3d_bake_prep.triangulate = False
+        bpy.ops.om3d.bake_explode()
+        bpy.ops.om3d.bake_export(target="MARMOSET")
+        found = helpers.import_fbx(self.path("X/SM_X_high.fbx"))
+        self.assertEqual(len(found["SM_X_Part_high"].data.vertices), len(look[0]))
+
+    def test_a_pair_whose_cutter_cannot_come_along_stays(self):
+        def another_part():
+            self.high().modifiers.new("Cut", "BOOLEAN").object = self.high("Zzz")
+            self.high("Zzz").location = self.low("Zzz").location = (1.5, 2, 3.8)
+
+        def constrained():
+            self.cutter(self.high()).constraints.new("LIMIT_LOCATION")
+
+        def keyed():
+            self.cutter(self.high()).keyframe_insert("location", frame=1)
+
+        def with_a_child():
+            helpers.cube("Child").parent = self.cutter(self.high())
+
+        def linked():
+            path = self.path("library.blend")
+            bpy.data.libraries.write(path, {self.cutter(self.high())}, fake_user=True)
+            bpy.data.objects.remove(bpy.data.objects["Cutter"])
+            with bpy.data.libraries.load(path, link=True) as (_src, dst):
+                dst.objects = ["Cutter"]
+            self.scene.collection.objects.link(dst.objects[0])
+            self.high().modifiers[0].object = dst.objects[0]
+
+        def under_a_part_that_moves():
+            cutter = self.cutter(self.high(), helpers.cube("Backup"))
+            cutter.parent = self.low("Aaa")
+            cutter.matrix_parent_inverse = Matrix.Translation(-self.low("Aaa").location)
+
+        def cut_by_a_shared_one():
+            self.cutter(self.cutter(self.high()), helpers.cube("Other"), name="Small",
+                        at=(1.7, 2.2, 3.45))
+
+        for name, make, stay in (
+                ("used by two pairs",
+                 lambda: self.cutter(self.high(), self.high("Zzz")), ("Part", "Zzz")),
+                ("part of another pair", another_part, ("Part", "Zzz")),
+                ("used by an object without a pair",
+                 lambda: self.cutter(self.high(), helpers.cube("Backup")), ("Part",)),
+                ("constraints", constrained, ("Part",)), ("keyframes", keyed, ("Part",)),
+                ("a child", with_a_child, ("Part",)), ("linked", linked, ("Part",)),
+                ("not in this scene", lambda: self.scene.collection.objects.unlink(
+                    self.cutter(self.high())), ("Part",)),
+                ("under a part that moves", under_a_part_that_moves, ("Part",)),
+                ("its own cutter stays", cut_by_a_shared_one, ("Part",))):
+            with self.subTest(name):
+                self.build()
+                make()
+                before = self.places()
+                looks = {o: self.look(o) for o in self.scene.objects if o.type == "MESH"}
+                pairs = bake.find_pairs(list(self.scene.objects), naming.Convention()).pairs
+                moved, held = bake.explode(pairs)
+                self.assertEqual(moved, 3 - len(stay))
+                self.assertEqual({naming.Convention().parse(o.name)["part"] for o in held}, set(stay))
+                self.assertIn("cut", held[self.high()])
+                moves = self.moves(before)
+                self.assertGreater(moves[self.high("Aaa").name].length, 0.5)
+                for part in stay:
+                    self.assertLess(moves[self.high(part).name].length, 1e-6)
+                for obj, look in looks.items():
+                    self.assertSameLook(look, self.look(obj))
+                bpy.ops.om3d.bake_reset()
+                self.assertBack(before)
+
+    def test_a_modifier_that_is_off_does_not_count(self):
+        self.cutter(self.high(), self.high("Zzz"))
+        mod = self.high().modifiers[0]
+        mod.show_viewport = mod.show_render = False
+        before = self.places()
+        bpy.ops.om3d.bake_explode()
+        moves = self.moves(before)
+        self.assertGreater(moves[self.high().name].length, 0.5)
+        self.assertGreater(moves["Cutter"].length, 0.5)   # it now belongs to Zzz alone
+
+    def test_a_mirror_object_that_pairs_share_stays_and_so_does_nothing_else(self):
+        self.mirror(self.low(), self.high(), self.low("Zzz"), self.high("Zzz"))
+        before = self.places()
+        bpy.ops.om3d.bake_explode()
+        moves = self.moves(before)
+        self.assertLess(moves["Mirror"].length, 1e-6)
+        for part in ("Part", "Zzz"):
+            self.assertGreater(moves[self.high(part).name].length, 0.5)
+        bpy.ops.om3d.bake_reset()
+        self.assertBack(before)

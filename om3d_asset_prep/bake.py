@@ -17,7 +17,7 @@ from . import mesh_checks
 from . import naming
 from . import scene_checks
 from . import turned_off
-from .placing import FLAT, constrained, depth, flat
+from .placing import FLAT, constrained, cutters, dependents, depth, flat, shapers
 
 STACKED_PROP = "om3d_stacked_uvs"     # on a low: its overlapping UVs are on purpose
 EXPLODE_PROP = "om3d_explode_offset"  # world offset added by Explode, removed by Reset
@@ -245,13 +245,60 @@ def _offset(obj):
     return Vector(obj.get(EXPLODE_PROP, (0.0, 0.0, 0.0)))
 
 
+def _helpers(objs):
+    """The objects that shape a pair from outside, like Boolean cutters and mirror objects, and
+    the ones that shape those in turn."""
+    out, todo = set(), list(objs)
+    while todo:
+        new = shapers(todo.pop()) - out - set(objs)
+        out |= new
+        todo += new
+    return out
+
+
+def _come_along(groups, lost):
+    """A part keeps its shape only if its helpers move with it. That works for helpers that
+    nothing else needs. Without a cutter that can't, the cut would be gone, so then the pair
+    has to stay (mirror objects that all pairs share are common, and don't hold them).
+    Returns ([the helpers that move with each group], {object that has to stay: why})."""
+    paired = set().union(*groups)
+    here = set(bpy.context.scene.objects)
+    needed_by = dependents()
+    along, held = [], {}
+    for objs in groups:
+        group = _helpers(objs).union(objs)
+
+        def why_not(helper):
+            others = needed_by[helper] - group
+            if helper in paired:
+                return "part of another pair"
+            if others:
+                return f"{min(o.name for o in others)} needs it too"
+            if not cutters(helper) <= group:
+                return "it has a cutter that stays"
+            if helper not in here or helper.library is not None:
+                return "linked, or not in this scene"
+            return _why_stays(helper, lost)
+
+        while stay := {h for h in group.difference(objs) if why_not(h)}:
+            group -= stay
+        for o in objs:
+            for cutter in cutters(o) - group:
+                held[o] = f"its cutter {cutter.name} can't move along: {why_not(cutter)}"
+                if cutter in paired:
+                    held.setdefault(cutter, f"cuts {o.name}")
+        along.append(group.difference(objs))
+    return along, held
+
+
 def explode(pairs, axis="X", gap=None):
     """Line pairs up along an axis, each pair's box clear of the last, starting from the
     original layout. Only locations change, and every object remembers its old one for Reset.
     A pair with an object that can't be moved like that stays, and the rest line up beside it.
     Returns (number of pairs moved, {object that can't be moved: why})."""
     i = AXES[axis]
-    reset_explode([o for p in pairs for o in p.lows + p.highs])
+    mine = [o for p in pairs for o in p.lows + p.highs]
+    reset_explode([*mine, *_helpers(mine)])
     lost = turned_off.refresh(bpy.context)  # fresh world matrices before reading them
     boxes = []
     for p in pairs:
@@ -260,14 +307,16 @@ def explode(pairs, axis="X", gap=None):
         if b:
             boxes.append((objs, b))
     paired = {o for objs, _b in boxes for o in objs}
-    held = {o: why for objs, _b in boxes for o in objs if (why := _why_stays(o, lost))}
+    along, held = _come_along([objs for objs, _b in boxes], lost)
+    held.update((o, why) for o in paired if (why := _why_stays(o, lost)))
     for o in list(held):
         p = o.parent
         while p is not None:
             if p in paired:
                 held.setdefault(p, f"would take {o.name} along")
             p = p.parent
-    go = [(objs, b) for objs, b in boxes if held.keys().isdisjoint(objs)]
+    go = [(objs, b, extra) for (objs, b), extra in zip(boxes, along)
+          if held.keys().isdisjoint(objs)]
     if not go:
         return 0, held
     if gap is None or gap <= 0:
@@ -276,17 +325,19 @@ def explode(pairs, axis="X", gap=None):
     cursor = max(ends) + gap if ends else go[0][1][0][i]
     moved = 0
     places, offsets = {}, {}
-    for objs, (b0, b1) in go:
+    for objs, (b0, b1), extra in go:
         delta = Vector((0.0, 0.0, 0.0))
         delta[i] = cursor - b0[i]
         if abs(delta[i]) > 1e-9:
-            for o in objs:
+            for o in [*objs, *extra]:
                 places[o] = o.matrix_world.translation + delta
                 offsets[o] = delta
             moved += 1
         cursor += (b1[i] - b0[i]) + gap
     # objects that stay but hang under one that moves are held in place, with an offset of 0
-    for o in [o for o in paired if o not in places and _follows(o, places)]:
+    stay = paired | _helpers([o for objs, _b in boxes for o in objs
+                              if not held.keys().isdisjoint(objs)])
+    for o in [o for o in stay if o not in places and _follows(o, places)]:
         places[o] = o.matrix_world.translation.copy()
         offsets[o] = Vector((0.0, 0.0, 0.0))
     before = {o: tuple(o.location) for o in places}

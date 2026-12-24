@@ -62,7 +62,7 @@ How the list works:
 
 Also in the panel:
 
-- **Explode** spreads the pairs out along X, Y or Z so their bakes can't bleed into each other. Reset puts everything back exactly where it was. A pair stays where it is when one of its objects has constraints, is animated or is a library override; Explode tells you which one.
+- **Explode** spreads the pairs out along X, Y or Z so their bakes can't bleed into each other. Boolean cutters and mirror objects that only one pair uses move along with it. Reset puts everything back exactly where it was. A pair stays where it is when one of its objects has constraints, is animated or is a library override, or when its cutter also cuts something else. Explode tells you which one.
 - **Make Bake Groups** puts each pair in its own collection, named for its Marmoset bake group.
 - **Export for Baking** writes a low and a high FBX per asset for Marmoset Toolbag or Substance Painter, with an option to triangulate the low. Extra highs are joined into one `_high` mesh in the bake file so name matching always finds them.
 

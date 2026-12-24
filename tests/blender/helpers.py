@@ -137,6 +137,26 @@ class SceneTest(unittest.TestCase):
     def path(self, rel):
         return os.path.join(self.folder, rel)
 
+    def look(self, obj):
+        """What the object looks like: verts in the object's space, and its number of faces."""
+        update()
+        ev = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        me = ev.to_mesh()
+        out = [v.co.copy() for v in me.vertices], len(me.polygons)
+        ev.to_mesh_clear()
+        return out
+
+    def assertSameLook(self, before, after):
+        """Same verts, in any order: a Boolean can number them another way."""
+        (a, faces_a), (b, faces_b) = before, after
+        self.assertEqual((len(a), faces_a), (len(b), faces_b))
+        for here, there in ((a, b), (b, a)):
+            tree = kdtree.KDTree(len(there))
+            for i, co in enumerate(there):
+                tree.insert(co, i)
+            tree.balance()
+            self.assertLess(max(tree.find(co)[2] for co in here), 1e-4)
+
 
 # --------------------------------------------------------------------------
 # Corner normals

@@ -387,7 +387,7 @@ class OM3D_OT_bake_select(bpy.types.Operator):
 
 class OM3D_OT_bake_explode(bpy.types.Operator):
     """Spread the pairs out along an axis so their bakes can't bleed into each other.
-    Each low moves together with its highs. Reset puts them back"""
+    Each low moves together with its highs and their cutters. Reset puts them back"""
     bl_idname = "om3d.bake_explode"
     bl_label = "Explode"
     bl_options = {"REGISTER", "UNDO"}
