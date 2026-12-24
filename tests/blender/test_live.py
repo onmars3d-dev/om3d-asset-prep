@@ -41,9 +41,8 @@ class LiveTest(helpers.SceneTest):
         return self.issues().get(key, [])
 
 
-class CtrlZ(LiveTest):
-    """Ctrl+Z and redo bring back the list and the highlight that belong to the scene as it is
-    then, and Live carries on from there."""
+class ThreeNgons(LiveTest):
+    """Three objects with an n-gon and a scale of 2, two of them in a collection."""
 
     def setUp(self):
         super().setUp()
@@ -75,6 +74,11 @@ class CtrlZ(LiveTest):
     def waiting(self):
         """The objects Live is about to check."""
         return sorted(live._dirty | live._moved)
+
+
+class CtrlZ(ThreeNgons):
+    """Ctrl+Z and redo bring back the list and the highlight that belong to the scene as it is
+    then, and Live carries on from there."""
 
     def test_the_list_and_the_highlight_of_before_a_fix(self):
         self.check()
@@ -242,6 +246,80 @@ class CtrlZ(LiveTest):
         self.assertEqual(len(report._past), 5)
         helpers.empty_scene(self)
         self.assertEqual(len(report._past), 0)
+
+
+class SameList(ThreeNgons):
+    """Most edits change nothing in the list. Then Live leaves the scene alone: Blender 5.3 stores
+    the whole scene again with the next step in Edit Mode when something wrote into it, and next to
+    13 million faces that takes a tenth of a second for every edit."""
+
+    def scene_was_written(self):
+        """Did something write into the scene since the last update?"""
+        seen = []
+
+        def note(_scene, depsgraph):
+            seen.extend(u.id.original for u in depsgraph.updates if isinstance(u.id, bpy.types.Scene))
+        bpy.app.handlers.depsgraph_update_post.append(note)
+        try:
+            helpers.update()
+        finally:
+            bpy.app.handlers.depsgraph_update_post.remove(note)
+        return bool(seen)
+
+    def edit(self, x):
+        """Another place for one corner of the n-gon on A, by hand."""
+        mesh = self.obj("SM_A_low").data
+        mesh.vertices[0].co = (x, x, 0)
+        mesh.update()
+        self.push("Move a vert")
+
+    def corner(self):
+        """Where the highlight has that corner."""
+        return min(v[0] for v in overlay.CACHE["geometry"]["SM_A_low"]["ngons"]["verts"])
+
+    def test_an_edit_that_changes_nothing_in_the_list(self):
+        self.check()
+        before = self.issues()
+        self.edit(-1)
+        live._refresh()
+        self.assertFalse(self.scene_was_written())
+        self.assertEqual((self.issues(), self.corner()), (before, -1))
+
+    def test_an_edit_that_does_change_the_list(self):
+        self.check()
+        self.obj("SM_A_low").data.clear_geometry()
+        self.push("Empty")
+        live._refresh()
+        self.assertTrue(self.scene_was_written())
+        self.assertEqual(self.issues()["ngons"], ["SM_B_low", "SM_C_low"])
+
+    def test_the_highlight_follows_undo_and_redo(self):
+        self.check()
+        for x in (-1, -2):
+            self.edit(x)
+            live._refresh()
+        seen = []
+        for step in (self.undo, self.undo, self.redo, self.redo, self.undo):
+            step()
+            helpers.update()
+            live._refresh()
+            seen.append(self.corner())
+        self.assertEqual(seen, [-1, 0, -1, -2, -1])
+
+    def test_in_edit_mode_too(self):
+        self.check()
+        bpy.context.view_layer.objects.active = self.obj("SM_A_low")
+        bpy.ops.object.mode_set(*CLICK, mode="EDIT")
+        bpy.ops.mesh.select_all(*CLICK, action="SELECT")
+        helpers.update()
+        live._refresh()
+        seen = []
+        for step in (lambda: bpy.ops.transform.translate(*CLICK, value=(-2, 0, 0)), ) * 2 + (self.undo, self.undo, self.redo):
+            step()
+            helpers.update()
+            live._refresh()
+            seen.append((round(self.corner(), 3), self.scene_was_written()))
+        self.assertEqual(seen, [(-1, False), (-2, False), (-1, False), (0, False), (-1, False)])
 
 
 class RenamedObjects(LiveTest):

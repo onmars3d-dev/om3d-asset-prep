@@ -128,7 +128,7 @@ def refresh_objects(context, objects, moved=()):
         _remember_scales(objects)
     if moved:
         scene_checks.refresh_objects(rep, moved, replace(opt, skip_mesh=True), _held["geometry"])
-    _publish(context)
+    _publish(context, only_news=True)
     return True
 
 
@@ -291,11 +291,14 @@ def _quick_options(context):
     return opt
 
 
-def _publish(context, keep_time=True):
-    """Copy the held report into the panel list and give the geometry to the highlight."""
+def _publish(context, keep_time=True, only_news=False):
+    """Copy the held report into the panel list and give the geometry to the highlight.
+    only_news: for Live. A list that says the same already stays as it is, because Blender 5.3
+    stores the whole scene again with the next step in Edit Mode when something wrote into it."""
     state = context.scene.om3d_scene_prep
-    _store(state, _held["report"], keep_time)
-    state.report_id = _held["id"] = uuid.uuid4().hex
+    if not (only_news and _says_the_same(state, _held["report"])):
+        _store(state, _held["report"], keep_time)
+        state.report_id = _held["id"] = uuid.uuid4().hex
     _past[state.report_id] = {**_copy(_held), "edited": set(), "moved": set(),
                               "names": {o.session_uid: n for o, n in _held["names"].items()}}
     while len(_past) > max(context.preferences.edit.undo_steps, 1):
@@ -307,28 +310,43 @@ def _store(state, rep, keep_time):
     """The report as the panel's list, keeping each row's expand and eye toggles."""
     flags = {i.key: (i.expanded, i.show_in_viewport) for i in state.issues}
     state.issues.clear()
-    for key, data in rep["issues"].items():
+    for row in _rows(rep):
         item = state.issues.add()
-        item.key = key
-        item.label = data["label"]
-        item.severity = data["severity"]
-        item.level = data["level"]
-        if key in flags:
-            item.expanded, item.show_in_viewport = flags[key]
-        if data["level"] == "FILE":
-            item.object_count = 0
-            item.count = len(data["items"])
-            item.names = SEP.join(data["items"])
-            item.counts = SEP.join("1" for _ in data["items"])
-        else:
-            names = sorted(data["objects"])
-            item.object_count = len(names)
-            item.count = sum(data["objects"].values())
-            item.names = SEP.join(names)
-            item.counts = SEP.join(str(data["objects"][n]) for n in names)
+        for name, value in row.items():
+            setattr(item, name, value)
+        if item.key in flags:
+            item.expanded, item.show_in_viewport = flags[item.key]
     state.has_run = True
-    state.objects_checked = rep["objects_checked"]
-    state.meshes_checked = rep["meshes_checked"]
-    state.summary = scene_checks.summary_line(rep)
+    for name, value in _totals(rep).items():
+        setattr(state, name, value)
     if not keep_time:
         state.last_run = time.strftime("%H:%M:%S")
+
+
+def _rows(rep):
+    """What the panel's list has to say, one dict per issue."""
+    rows = []
+    for key, data in rep["issues"].items():
+        if data["level"] == "FILE":
+            names, counts = data["items"], [1] * len(data["items"])
+        else:
+            names = sorted(data["objects"])
+            counts = [data["objects"][n] for n in names]
+        rows.append({"key": key, "label": data["label"], "severity": data["severity"],
+                     "level": data["level"], "count": sum(counts),
+                     "object_count": 0 if data["level"] == "FILE" else len(names),
+                     "names": SEP.join(names), "counts": SEP.join(map(str, counts))})
+    return rows
+
+
+def _totals(rep):
+    return {"objects_checked": rep["objects_checked"], "meshes_checked": rep["meshes_checked"],
+            "summary": scene_checks.summary_line(rep)}
+
+
+def _says_the_same(state, rep):
+    rows, totals = _rows(rep), _totals(rep)
+    return (state.report_id == _held["id"] and len(rows) == len(state.issues)
+            and all(getattr(state, name) == value for name, value in totals.items())
+            and all(getattr(item, name) == value
+                    for item, row in zip(state.issues, rows) for name, value in row.items()))

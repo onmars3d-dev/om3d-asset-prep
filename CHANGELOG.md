@@ -57,6 +57,7 @@
 - After Fix, Check Scene and an export, Live no longer checks the objects a second time. An export changes nothing in the scene, but its copies have the names of your objects for a moment, and Live took that for an edit: with a full character Blender froze for 7 seconds after each one.
 - Explode, Reset, Make Bake Groups and Stacked on Purpose only count overlapping UVs on lows that changed since the last count. With 100,000 faces in the lows, every click took 2.5 to 4 seconds. Find Pairs and Export for Baking always count again.
 - Live Update is faster when you only move or rotate an object. That can't change what is wrong with a mesh, so only the object-level checks (scale, rotation, names) run again and the mesh results are kept. Before, every mesh check ran again after each move.
+- On Blender 5.3, Live no longer adds a short stutter to every edit in Edit Mode when there are heavy meshes in the scene. Next to 13 million faces it was a tenth of a second per edit.
 - With Live Update off, the green highlight now follows an object you move. Before, it stayed behind at the old position until the next check.
 - The Fix confirm dialogs say what they will change: "Fix 214 visible objects?", "Triangulate n-gons on 3 objects?".
 - **Delete Unused Materials now starts unticked**, and its tooltip says it works on the whole file, not only on the scope. Tick it when you want it.
