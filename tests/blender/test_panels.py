@@ -163,6 +163,7 @@ class Panels(helpers.SceneTest):
                 self.assertIn(text, texts)
             self.assertWrapped("Collision meshes and LODs (left as they are)", texts)
 
+    @helpers.since_4_5
     def test_the_export_folder_may_be_next_to_the_blend(self):
         """Blender 4.5 and newer draw a path that starts with // in red when the setting doesn't
         say it can take one."""

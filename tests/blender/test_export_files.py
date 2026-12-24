@@ -318,6 +318,7 @@ class Instances(helpers.SceneTest):
         return (f"WARN {name}: its instances are not in the file. Add a Realize Instances node, "
                 "or use Make Instances Real")
 
+    @helpers.since_4_5
     def test_objects_that_show_instances_are_named(self):
         for part in ("Body", "Bolts", "Hidden", "Real"):
             helpers.cube(f"SM_Lamp_{part}_low")
@@ -332,6 +333,7 @@ class Instances(helpers.SceneTest):
                     self.warning("SM_Lamp_Bolts_low"), self.warning("SM_Lamp_Hidden_low")])
         self.assertEqual(self.files(), ["Lamp/SM_Lamp.fbx"])
 
+    @helpers.since_4_5
     def test_instances_on_verts_count_too(self):
         helpers.cube("SM_Lamp_low").instance_type = "VERTS"
         helpers.cube("Spike", size=0.1).parent = bpy.data.objects["SM_Lamp_low"]
@@ -342,6 +344,7 @@ class Instances(helpers.SceneTest):
         self.assertEqual(self.warnings(self.export()), [])
         self.assertEqual(self.files(), ["Lamp/SM_Lamp.fbx"])
 
+    @helpers.since_4_5
     def test_a_high_is_only_named_when_highs_are_exported(self):
         helpers.cube("SM_Lamp_low")
         add_instancing(helpers.cube("SM_Lamp_high"))

@@ -107,6 +107,9 @@ def forget_live():
         bpy.app.timers.unregister(live._refresh)
 
 
+since_4_5 = unittest.skipIf(bpy.app.version < (4, 5, 0), "not in older Blender versions")
+
+
 class SceneTest(unittest.TestCase):
     def setUp(self):
         empty_scene(self)
@@ -219,6 +222,8 @@ def store_weighted_normals(obj):
 
 
 PICKED_IN = ("INPUT", "NODE", "VALUE_NODE", "NESTED")
+if not hasattr(bpy.types, "GeometryNodeInputObject"):   # Blender 4.2
+    PICKED_IN = ("INPUT", "NODE", "NESTED")
 
 
 def join_in_nodes(obj, source, where="INPUT", space="ORIGINAL", reset_children=False):

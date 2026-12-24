@@ -154,6 +154,7 @@ class Cutters(ReadByAnotherObject):
         base.modifiers["Cut"].show_viewport = base.modifiers["Cut"].show_render = False
         self.fix_and_compare(base, cut, True)
 
+    @helpers.since_4_5   # needs the Manifold solver
     def test_only_the_cutters_of_the_object_that_would_change_are_skipped(self):
         good, bad = self.base(), self.base(location=(5, 0, 0))
         bad.name = "Bad"

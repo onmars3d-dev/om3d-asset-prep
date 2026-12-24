@@ -62,15 +62,18 @@ class ExportedNormals(helpers.SceneTest):
         obj.scale, obj.rotation_euler = (-1, 2, 1), (0.4, 0.2, 1.1)
         self.check(obj, "Box/SM_Box_low.fbx", preset="SUBSTANCE")
 
+    @helpers.since_4_5
     def test_smooth_shading_survives_triangulate(self):
         copy = self.check(strap("SM_Strap_low"), "Strap/SM_Strap_low.fbx", preset="SUBSTANCE")
         self.assertTrue(all(len(p.vertices) == 3 for p in copy.data.polygons))
 
+    @helpers.since_4_5
     def test_flat_shading_survives_triangulate(self):
         obj = strap("SM_Strap_low")
         obj.data.shade_flat()
         self.check(obj, "Strap/SM_Strap_low.fbx", preset="MARMOSET")
 
+    @helpers.since_4_5
     def test_smooth_shading_survives_an_uneven_scale(self):
         for preset, rel in (("UNREAL", "Strap/SM_Strap.fbx"), ("SUBSTANCE", "Strap/SM_Strap_low.fbx")):
             with self.subTest(preset=preset):
@@ -79,6 +82,7 @@ class ExportedNormals(helpers.SceneTest):
                 obj.scale, obj.rotation_euler = (1, 3, 0.5), (0.4, 0.2, 1.1)
                 self.check(obj, rel, preset=preset)
 
+    @helpers.since_4_5
     def test_merged_highs_keep_their_normals(self):
         """One high with weighted normals, one without."""
         helpers.cube("SM_Box_low")
