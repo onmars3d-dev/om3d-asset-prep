@@ -4,6 +4,7 @@ their world matrix up to date: in a reopened file they all seem to sit at the wo
 import functools
 
 import bpy
+from mathutils import Vector
 
 import helpers
 
@@ -61,6 +62,23 @@ class TurnedOff(helpers.SceneTest):
         self.fix(scope="VISIBLE")
         self.assertEqual(tuple(bpy.data.objects["SM_P_low"].scale), (1, 1, 1))
         self.assertStill(before)
+
+    def test_a_child_that_is_only_in_another_scene(self):
+        parent = helpers.cube("SM_P_low", (1, 2, 3))
+        parent.scale = (2, 2, 2)
+        other = bpy.data.scenes.new("Other")
+        child = helpers.cube("SM_C_low", (3, 0, 0), col=other.collection)
+        child.parent = parent
+        path = self.path("scene.blend")
+        bpy.ops.wm.save_as_mainfile(filepath=path)
+        bpy.ops.wm.open_mainfile(filepath=path)
+        self.prep = bpy.context.scene.om3d_scene_prep
+        self.fix(scope="VISIBLE")
+        bpy.context.window.scene = bpy.data.scenes["Other"]
+        helpers.update()
+        child = bpy.data.objects["SM_C_low"]
+        self.assertLess((child.matrix_world.translation - Vector((7, 2, 3))).length, 1e-4)
+        self.assertAlmostEqual(child.matrix_world.to_scale().x, 2, places=4)
 
     @each_way
     def test_fix_on_the_object_itself(self):

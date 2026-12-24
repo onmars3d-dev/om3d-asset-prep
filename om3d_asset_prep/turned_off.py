@@ -3,13 +3,15 @@
 
 Blender skips them when it works out the scene, so their matrix_world goes stale: after
 opening a file it is just the world origin, and it stays behind when a parent moves.
+The same goes for an object that is only in another scene.
 """
+import bpy
 
 REASON = "disabled in viewports or in an excluded collection"
 
 
 def refresh(context):
-    """Bring matrix_world up to date for every turned-off object in the scene. Call it before
+    """Bring matrix_world up to date for every turned-off object in the file. Call it before
     reading or writing world positions. Returns the objects whose place can't be worked out,
     because a constraint, a bone or a vertex decides it."""
     depsgraph = context.evaluated_depsgraph_get()
@@ -32,7 +34,7 @@ def refresh(context):
         elif world != obj.matrix_world:
             _set_matrix_world_only(obj, world)
 
-    for obj in context.scene.objects:
+    for obj in bpy.data.objects:
         place(obj)
     return lost
 
