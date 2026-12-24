@@ -245,28 +245,28 @@ def _offset(obj):
     return Vector(obj.get(EXPLODE_PROP, (0.0, 0.0, 0.0)))
 
 
-def _helpers(objs):
+def _helpers(objs, shaped_by):
     """The objects that shape a pair from outside, like Boolean cutters and mirror objects, and
     the ones that shape those in turn."""
     out, todo = set(), list(objs)
     while todo:
-        new = shapers(todo.pop()) - out - set(objs)
+        new = shaped_by[todo.pop()] - out - set(objs)
         out |= new
         todo += new
     return out
 
 
-def _come_along(groups, lost):
+def _come_along(groups, lost, shaped_by):
     """A part keeps its shape only if its helpers move with it. That works for helpers that
     nothing else needs. Without a cutter that can't, the cut would be gone, so then the pair
     has to stay (mirror objects that all pairs share are common, and don't hold them).
     Returns ([the helpers that move with each group], {object that has to stay: why})."""
     paired = set().union(*groups)
     here = set(bpy.context.scene.objects)
-    needed_by = dependents()
+    needed_by = dependents(shaped_by)
     along, held = [], {}
     for objs in groups:
-        group = _helpers(objs).union(objs)
+        group = _helpers(objs, shaped_by).union(objs)
 
         def why_not(helper):
             others = needed_by[helper] - group
@@ -298,7 +298,8 @@ def explode(pairs, axis="X", gap=None):
     Returns (number of pairs moved, {object that can't be moved: why})."""
     i = AXES[axis]
     mine = [o for p in pairs for o in p.lows + p.highs]
-    reset_explode([*mine, *_helpers(mine)])
+    shaped_by = shapers()
+    reset_explode([*mine, *_helpers(mine, shaped_by)])
     lost = turned_off.refresh(bpy.context)  # fresh world matrices before reading them
     boxes = []
     for p in pairs:
@@ -307,7 +308,7 @@ def explode(pairs, axis="X", gap=None):
         if b:
             boxes.append((objs, b))
     paired = {o for objs, _b in boxes for o in objs}
-    along, held = _come_along([objs for objs, _b in boxes], lost)
+    along, held = _come_along([objs for objs, _b in boxes], lost, shaped_by)
     held.update((o, why) for o in paired if (why := _why_stays(o, lost)))
     for o in list(held):
         p = o.parent
@@ -336,7 +337,7 @@ def explode(pairs, axis="X", gap=None):
         cursor += (b1[i] - b0[i]) + gap
     # objects that stay but hang under one that moves are held in place, with an offset of 0
     stay = paired | _helpers([o for objs, _b in boxes for o in objs
-                              if not held.keys().isdisjoint(objs)])
+                              if not held.keys().isdisjoint(objs)], shaped_by)
     for o in [o for o in stay if o not in places and _follows(o, places)]:
         places[o] = o.matrix_world.translation.copy()
         offsets[o] = Vector((0.0, 0.0, 0.0))

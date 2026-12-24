@@ -342,40 +342,27 @@ class ShapedByAnotherObject(ExplodeTest):
         def with_its_own_cutter():
             self.cutter(self.cutter(self.high()), name="Small", at=(1.7, 2.2, 3.45))
 
-        def picked_in_geometry_nodes():
-            group = bpy.data.node_groups.new("Join", "GeometryNodeTree")
-            group.interface.new_socket("Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
-            pick = group.interface.new_socket("Extra", in_out="INPUT", socket_type="NodeSocketObject")
-            group.interface.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
-            start, info, join, end = [group.nodes.new(n) for n in (
-                "NodeGroupInput", "GeometryNodeObjectInfo", "GeometryNodeJoinGeometry",
-                "NodeGroupOutput")]
-            info.transform_space = "RELATIVE"
-            group.links.new(start.outputs[1], info.inputs["Object"])
-            group.links.new(start.outputs[0], join.inputs[0])
-            group.links.new(info.outputs["Geometry"], join.inputs[0])
-            group.links.new(join.outputs[0], end.inputs[0])
-            mod = self.high().modifiers.new("Join", "NODES")
-            mod.node_group = group
+        def picked_in_nodes(where, collection):
             extra = helpers.cube("Extra", (1.5, 2, 3.8), 0.4)
-            if hasattr(mod, "properties"):   # as in Blender 5.2
-                getattr(mod.properties.inputs, pick.identifier).value = extra
-            else:
-                mod[pick.identifier] = extra
-            self.high().update_tag()
+            if collection:
+                extras = helpers.add_collection("Extras")
+                extras.objects.link(extra)
+            helpers.join_in_nodes(self.high(), extras if collection else extra, where, "RELATIVE")
 
         def hidden():
             self.cutter(self.high()).hide_viewport = True
 
-        return {"a cutter": lambda: self.cutter(self.high()),
+        nodes = {f"picked in Geometry Nodes, {where}, collection {collection}":
+                 lambda where=where, collection=collection: picked_in_nodes(where, collection)
+                 for where in helpers.PICKED_IN for collection in (False, True)}
+        return {**nodes, "a cutter": lambda: self.cutter(self.high()),
                 "a cutter for the low and the high": lambda: self.cutter(self.low(), self.high()),
                 "a hidden cutter": hidden,
                 "a collection of cutters": two_for_a_collection,
                 "a cutter parented to the high": under_the_high,
                 "a cutter parented to something that stays": under_a_turned_empty,
                 "a cutter with its own cutter": with_its_own_cutter,
-                "a mirror object": lambda: self.mirror(self.low(), self.high()),
-                "an object picked in Geometry Nodes": picked_in_geometry_nodes}
+                "a mirror object": lambda: self.mirror(self.low(), self.high())}
 
     def test_what_only_shapes_this_pair_moves_with_it(self):
         for name, make in self.moving_cases().items():

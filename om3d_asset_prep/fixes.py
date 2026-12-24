@@ -24,7 +24,7 @@ from . import custom_normals
 from . import mesh_checks
 from . import naming
 from . import turned_off
-from .placing import FLAT, constrained, depth, flat, pointers
+from .placing import FLAT, constrained, depth, flat, used_objects
 
 STEPS = (
     ("hierarchy", "Hierarchy"),
@@ -140,10 +140,10 @@ def _referenced_objects(leave_out=()):
     """Objects some modifier or constraint points at (mirror objects, array offsets,
     constraint targets...). Removing one of those would change other objects.
     leave_out: modifier types that don't count."""
-    out = set()
+    out, seen = set(), {}
     for o in bpy.data.objects:
         for owner in [m for m in o.modifiers if m.type not in leave_out] + list(o.constraints):
-            out |= {v for v in pointers(owner) if isinstance(v, bpy.types.Object)}
+            out |= used_objects(owner, seen)
     return out
 
 

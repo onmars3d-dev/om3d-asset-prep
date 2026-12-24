@@ -420,33 +420,25 @@ class Modifiers(FixTest):
                 self.assertLess(helpers.max_move(before, helpers.world_verts(obj)), 1e-4)
                 self.assertIn("used by", self.skipped(log, "SM_C_low"))
 
-    def test_a_mesh_picked_in_a_geometry_nodes_modifier(self):
+    def test_a_mesh_that_geometry_nodes_picks(self):
         for settings in (self.APPLY, self.ORIGIN):
-            with self.subTest(settings=settings):
-                helpers.empty_scene(self)
-                source = self.block("SM_S_low", loc=(3, 0, 0))
-                source.rotation_euler.z = 0.5
-                group = bpy.data.node_groups.new("Copy", "GeometryNodeTree")
-                pick = group.interface.new_socket("Object", in_out="INPUT",
-                                                  socket_type="NodeSocketObject")
-                group.interface.new_socket("Geometry", in_out="OUTPUT",
-                                           socket_type="NodeSocketGeometry")
-                nodes = [group.nodes.new(n) for n in ("NodeGroupInput", "GeometryNodeObjectInfo",
-                                                      "NodeGroupOutput")]
-                group.links.new(nodes[0].outputs[0], nodes[1].inputs["Object"])
-                group.links.new(nodes[1].outputs["Geometry"], nodes[2].inputs[0])
-                obj = self.block()
-                mod = obj.modifiers.new("Copy", "NODES")
-                mod.node_group = group
-                if hasattr(mod, "properties"):   # as in Blender 5.2
-                    getattr(mod.properties.inputs, pick.identifier).value = source
-                else:
-                    mod[pick.identifier] = source
-                obj.update_tag()
-                before = helpers.world_verts(obj)
-                log = self.fix_only(**settings)
-                self.assertLess(helpers.max_move(before, helpers.world_verts(obj)), 1e-4)
-                self.assertIn("used by", self.skipped(log, "SM_S_low"))
+            for where in helpers.PICKED_IN:
+                for collection in (False, True):
+                    with self.subTest(settings=settings, where=where, collection=collection):
+                        helpers.empty_scene(self)
+                        source = self.block("SM_S_low", loc=(3, 0, 0))
+                        source.rotation_euler.z = 0.5
+                        obj = self.block()
+                        pick = source
+                        if collection:
+                            pick = helpers.add_collection("Bolts")
+                            pick.objects.link(source)
+                        helpers.join_in_nodes(obj, pick, where, reset_children=collection)
+                        before = helpers.world_verts(obj)
+                        self.assertEqual(len(before), 2 * len(source.data.vertices))
+                        log = self.fix_only(**settings)
+                        self.assertLess(helpers.max_move(before, helpers.world_verts(obj)), 1e-4)
+                        self.assertIn("used by", self.skipped(log, "SM_S_low"))
 
     def test_preview_lists_the_same_objects(self):
         obj = self.block()

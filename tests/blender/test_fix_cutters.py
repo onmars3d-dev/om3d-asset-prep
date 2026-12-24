@@ -192,6 +192,21 @@ class Cutters(ReadByAnotherObject):
         self.assertEqual(calls, ["Base", "Base"])
 
 
+class CuttersUnderAGroupEmpty(ReadByAnotherObject):
+    def test_the_empty_stays(self):
+        """Blender switches a Boolean off when there is an empty in its collection. Without the
+        empty, the cut would suddenly be there."""
+        base = helpers.cube("Base")
+        cutters = helpers.add_collection("Cutters")
+        group = helpers.add_object("Group", None, cutters)
+        helpers.cube("Cut", (0, 0, 0.5), 0.4, cutters).parent = group
+        mod = base.modifiers.new("Cut", "BOOLEAN")
+        mod.operand_type, mod.collection = "COLLECTION", cutters
+        before = self.look(base)
+        self.assertIn("Group (used by", self.fix_only(fix_empty_parents=True))
+        self.assertSameLook(before, self.look(base))
+
+
 class ShrinkwrapTargets(ReadByAnotherObject):
     def build(self, method, mode="ON_SURFACE", offset=0.0, aux=False, **transform):
         user = helpers.bm_object("User", lambda bm: bmesh.ops.create_uvsphere(

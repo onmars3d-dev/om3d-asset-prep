@@ -27,10 +27,8 @@ def flat(matrix):
     return min(x, y, z) < 1e-8 or abs(m.determinant()) < x * y * z * 1e-6
 
 
-def node_inputs(modifier):
+def _node_inputs(modifier):
     """The values set on a Geometry Nodes modifier's own inputs."""
-    if modifier.type != "NODES" or modifier.node_group is None:
-        return []
     ids = [i.identifier for i in modifier.node_group.interface.items_tree
            if i.item_type == "SOCKET" and i.in_out == "INPUT"]
     if hasattr(modifier, "properties"):   # as in Blender 5.2; 4.5 has custom properties instead
@@ -39,12 +37,29 @@ def node_inputs(modifier):
     return [modifier.get(i) for i in ids]
 
 
-def pointers(owner):
-    """What the fields of a modifier or constraint point at (a mirror object, a target...)."""
+def _in_nodes(group, seen):
+    """The objects and collections picked in the nodes of a group, and in the groups inside it."""
+    if group not in seen:
+        seen[group] = found = []
+        for node in group.nodes:
+            found += [getattr(node, "object", None), getattr(node, "collection", None)]
+            found += [s.default_value for s in node.inputs
+                      if s.type in {"OBJECT", "COLLECTION"} and not s.is_linked]
+            if node.type == "GROUP" and node.node_tree is not None:
+                found += _in_nodes(node.node_tree, seen)
+    return seen[group]
+
+
+def used_objects(owner, seen):
+    """The objects that a modifier or constraint uses: mirror objects, targets, what Geometry
+    Nodes picks and so on, also through a collection. seen is a dict to pass to every call in a
+    loop, so a node group that many objects share is read once."""
     values = [getattr(owner, p.identifier, None) for p in owner.bl_rna.properties
               if p.type == "POINTER" and p.identifier != "rna_type"]
     values += [getattr(t, "target", None) for t in getattr(owner, "targets", ())]
-    return values + (node_inputs(owner) if isinstance(owner, bpy.types.Modifier) else [])
+    if getattr(owner, "node_group", None) is not None:
+        values += _node_inputs(owner) + _in_nodes(owner.node_group, seen)
+    return _objects(values)
 
 
 def _objects(values):
@@ -63,19 +78,21 @@ def cutters(obj):
                      for m in obj.modifiers if m.type == "BOOLEAN" and _is_on(m)])
 
 
-def shapers(obj):
-    """The objects that shape obj from where they are: cutters, mirror objects, armatures and
-    whatever else its modifiers use."""
-    return cutters(obj).union(*(_objects(pointers(m)) for m in obj.modifiers
-                                if m.type != "BOOLEAN" and _is_on(m))) - {obj}
+def shapers():
+    """{object: the objects that shape it from where they are}, for the whole file: cutters,
+    mirror objects, armatures and whatever else its modifiers use."""
+    seen = {}
+    return {o: cutters(o).union(*(used_objects(m, seen) for m in o.modifiers
+                                  if m.type != "BOOLEAN" and _is_on(m))) - {o}
+            for o in bpy.data.objects}
 
 
-def dependents():
+def dependents(shaped_by):
     """{object: the objects that would notice if it moved}: the ones it shapes, its children,
-    and the ones with a constraint on it."""
+    and the ones with a constraint on it. shaped_by comes from shapers()."""
     out = {}
-    for o in bpy.data.objects:
-        needs = shapers(o).union(*(_objects(pointers(c)) for c in o.constraints))
-        for other in needs | ({o.parent} if o.parent else set()):
+    for o, needs in shaped_by.items():
+        for other in needs.union(*(used_objects(c, {}) for c in o.constraints),
+                                 [o.parent] if o.parent else []):
             out.setdefault(other, set()).add(o)
     return out

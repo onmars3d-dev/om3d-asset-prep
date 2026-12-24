@@ -97,6 +97,7 @@ class SceneTest(unittest.TestCase):
     def fix(self, **settings):
         """Run Fix like the panel does. Settings are the panel's own (fix_transforms...)."""
         for key, value in settings.items():
+            self.assertIn(key, self.prep.bl_rna.properties)   # setattr takes any name
             setattr(self.prep, key, value)
         bpy.ops.om3d.scene_prep_fix()
         update()
@@ -118,6 +119,7 @@ class SceneTest(unittest.TestCase):
         st = self.scene.om3d_export
         st.root, st.preset, st.scope = self.folder, preset, "ALL"
         for key, value in settings.items():
+            self.assertIn(key, st.bl_rna.properties)
             setattr(st, key, value)
         update()
         try:
@@ -187,6 +189,73 @@ def store_weighted_normals(obj):
     ev.to_mesh_clear()
     obj.modifiers.clear()
     obj.data.normals_split_custom_set(normals)
+
+
+PICKED_IN = ("INPUT", "NODE", "VALUE_NODE", "NESTED")
+
+
+def join_in_nodes(obj, source, where="INPUT", space="ORIGINAL", reset_children=False):
+    """Give obj a Geometry Nodes modifier that adds the geometry of source, an object or a
+    collection. where says in which place source is picked: a field of the modifier (INPUT), the
+    Info node (NODE), an Object or Collection node that is connected to it (VALUE_NODE), or an
+    Info node in a group inside the node group (NESTED)."""
+    kind = "Object" if isinstance(source, bpy.types.Object) else "Collection"
+
+    def new_group(name, *inputs):
+        group = bpy.data.node_groups.new(name, "GeometryNodeTree")
+        ids = [group.interface.new_socket(i, in_out="INPUT", socket_type=f"NodeSocket{i}").identifier
+               for i in inputs]
+        group.interface.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
+        return group, ids
+
+    def link(group, *nodes):
+        """Connect the first output of each node to the first input of the next one."""
+        nodes = [group.nodes.new(n) if isinstance(n, str) else n for n in nodes]
+        for a, b in zip(nodes, nodes[1:]):
+            group.links.new(a.outputs[0], b.inputs[0])
+        return nodes
+
+    def info_node(group):
+        node = group.nodes.new(f"GeometryNode{kind}Info")
+        node.transform_space = space
+        if reset_children:   # what scattering with random picks uses
+            node.inputs["Separate Children"].default_value = True
+            node.inputs["Reset Children"].default_value = True
+        if where == "VALUE_NODE":
+            value = group.nodes.new(f"GeometryNodeInput{kind}")
+            setattr(value, kind.lower(), source)
+            group.links.new(value.outputs[0], node.inputs[kind])
+        elif where != "INPUT":
+            node.inputs[kind].default_value = source
+        return node
+
+    main, ids = new_group("Join", "Geometry", *[kind] * (where == "INPUT"))
+    start, join, _end = link(main, "NodeGroupInput", "GeometryNodeJoinGeometry", "NodeGroupOutput")
+    if where == "NESTED":
+        inner, _ids = new_group("Pick")
+        info = info_node(inner)
+        inner.links.new(info.outputs["Geometry" if kind == "Object" else "Instances"],
+                        inner.nodes.new("NodeGroupOutput").inputs[0])
+        extra = main.nodes.new("GeometryNodeGroup")
+        extra.node_tree = inner
+        extra = extra.outputs[0]
+    else:
+        info = info_node(main)
+        extra = info.outputs["Geometry" if kind == "Object" else "Instances"]
+        if where == "INPUT":
+            main.links.new(start.outputs[1], info.inputs[kind])
+    real = main.nodes.new("GeometryNodeRealizeInstances")
+    main.links.new(extra, real.inputs[0])
+    main.links.new(real.outputs[0], join.inputs[0])
+    mod = obj.modifiers.new("Join", "NODES")
+    mod.node_group = main
+    if where == "INPUT":
+        if hasattr(mod, "properties"):   # as in Blender 5.2
+            getattr(mod.properties.inputs, ids[1]).value = source
+        else:
+            mod[ids[1]] = source
+    obj.update_tag()
+    return mod
 
 
 def corners(obj):
