@@ -112,6 +112,47 @@ class RenameAfterBakeGroups(helpers.SceneTest):
         self.assertEqual(self.rename_a_new_piece(move=True), "SM_Gun_Trigger_low")
 
 
+class NestedCollections(helpers.SceneTest):
+    """Name Pairs when the two picked collections share objects."""
+
+    def rename(self, low_col, high_col):
+        """Two lows and their highs, one object each per role. Returns the new names."""
+        objs = {}
+        for name, x in (("Body", 0), ("Arm", 3)):
+            objs[name] = helpers.cube(name, (x, 0, 0), col=low_col)
+            objs[name + "_hp"] = helpers.cube(name + "_hp", (x, 0, 0), size=1.05, col=high_col)
+        st = self.scene.om3d_bake_prep
+        st.name_low, st.name_high, st.name_asset = low_col, high_col, "Robot"
+        helpers.update()
+        bpy.ops.om3d.bake_name_apply()
+        self.assertEqual([(p.lows, p.highs) for p in st.pairs],
+                         [(f"SM_Robot_{n}_low", f"SM_Robot_{n}_high") for n in ("Arm", "Body")])
+        return {old: o.name for old, o in objs.items()}
+
+    NAMES = {"Body": "SM_Robot_Body_low", "Body_hp": "SM_Robot_Body_high",
+             "Arm": "SM_Robot_Arm_low", "Arm_hp": "SM_Robot_Arm_high"}
+
+    def test_lows_inside_the_highs_collection(self):
+        outer = helpers.add_collection("Robot")
+        shelf = helpers.add_collection("Shelf", parent=outer)
+        self.assertEqual(self.rename(helpers.add_collection("Robot low", parent=shelf), outer), self.NAMES)
+
+    def test_highs_inside_the_lows_collection(self):
+        outer = helpers.add_collection("Robot")
+        self.assertEqual(self.rename(outer, helpers.add_collection("Robot high", parent=outer)), self.NAMES)
+
+    def test_a_low_that_is_also_linked_in_the_highs_collection_stays_a_low(self):
+        lows, highs = helpers.add_collection("Lows"), helpers.add_collection("Highs")
+        both = helpers.cube("Leg", (6, 0, 0), col=lows)
+        highs.objects.link(both)
+        st = self.scene.om3d_bake_prep
+        st.name_low, st.name_high, st.name_asset = lows, highs, "Robot"
+        helpers.update()
+        bpy.ops.om3d.bake_name_apply()
+        self.assertEqual(both.name, "SM_Robot_Leg_low")
+        self.assertEqual(st.lone_lows, "SM_Robot_Leg_low")
+
+
 class LinkedNamePairs(helpers.SceneTest):
     """Name Pairs with an object linked from another .blend among the lows or highs."""
 

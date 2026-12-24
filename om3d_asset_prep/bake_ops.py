@@ -183,10 +183,22 @@ def _asset_name(state):
     return "Asset"
 
 
+def _name_objects(state):
+    """The lows and highs in the picked collections. One collection can sit inside the other:
+    an object in both belongs to the inner one (or is a low, when neither is inside)."""
+    lows, highs = list(state.name_low.all_objects), list(state.name_high.all_objects)
+    if state.name_high in state.name_low.children_recursive:
+        inner = set(highs)
+        lows = [o for o in lows if o not in inner]
+    else:
+        inner = set(lows)
+        highs = [o for o in highs if o not in inner]
+    return lows, highs
+
+
 def _name_plan(context):
     state = context.scene.om3d_bake_prep
-    lows = list(state.name_low.all_objects)
-    highs = list(state.name_high.all_objects)
+    lows, highs = _name_objects(state)
     turned_off.refresh(context)
     return bake.plan_names(lows, highs, _conv(context), _asset_name(state), state.name_keep)
 
@@ -277,8 +289,8 @@ class OM3D_OT_bake_name_apply(bpy.types.Operator):
         state.name_lines = name_rows.encode(rows)
         state.name_time = "Renamed " + time.strftime("%H:%M:%S")
         # pair what was just named, even if the highs' collection is hidden
-        objs = list(state.name_low.all_objects) + list(state.name_high.all_objects)
-        store_pairs(state, bake.find_pairs(objs, _conv(context)))
+        lows, highs = _name_objects(state)
+        store_pairs(state, bake.find_pairs(lows + highs, _conv(context)))
         linked = sum(1 for r in rows if not isinstance(r, name_rows.Unmatched) and not r.new)
         self.report({"INFO"}, f"Renamed {n} objects. {len(plan.unmatched)} highs unmatched"
                               + (f", {linked} linked and not renamed" if linked else ""))
