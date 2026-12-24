@@ -53,7 +53,7 @@ How the list works:
 
 ## Bake Prep
 
-**Name Pairs** names an unnamed set of lows and highs for you. Pick the collection with the lows, the collection with the highs and an asset name. Each high is matched to the low its surface sits on, so the old names don't have to match. Preview Names lists every rename first, then Rename Pairs does it as one undo step. Lows get `SM_<Asset>_<Part>_low` (meaningful old names are kept as the part, generic ones like `Cylinder.015` become Part01, Part02...), the main high gets `_high`, and extra pieces like screws get a tag from their old name. A one-piece prop that is already called `SM_<Asset>_low` keeps that name. Matches that sit close to two lows are marked as worth a look.
+**Name Pairs** names an unnamed set of lows and highs for you. Pick the collection with the lows, the collection with the highs and an asset name. Each high is matched to the low its surface sits on, so the old names don't have to match. Preview Names lists every rename first, then Rename Pairs does it as one undo step. Lows get `SM_<Asset>_<Part>_low` (meaningful old names are kept as the part, generic ones like `Cylinder.015` become Part01, Part02...), the main high gets `_high`, and extra pieces like screws get a tag from their old name. A one-piece prop that is already called `SM_<Asset>_low` keeps that name. So do Unreal collision meshes and LODs (`_LOD1` and up), which aren't part of a bake; they are listed at the end. Matches that sit close to two lows are marked as worth a look.
 
 **Find Pairs** reads the names and shows:
 

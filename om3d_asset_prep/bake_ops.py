@@ -216,6 +216,7 @@ def _plan_rows(plan):
             rows.append(name_rows.High(m.high.name, "" if m.high.library else n, close_to))
     for m in plan.unmatched:
         rows.append(name_rows.Unmatched(m.high.name, m.reason))
+    rows += [name_rows.Kept(o.name, why) for o, why in plan.kept]
     return rows
 
 
@@ -296,7 +297,7 @@ class OM3D_OT_bake_name_apply(bpy.types.Operator):
         # pair what was just named, even if the highs' collection is hidden
         lows, highs = _name_objects(state)
         store_pairs(state, bake.find_pairs(lows + highs, _conv(context)))
-        linked = sum(1 for r in rows if not isinstance(r, name_rows.Unmatched) and not r.new)
+        linked = sum(1 for r in rows if isinstance(r, (name_rows.Low, name_rows.High)) and not r.new)
         self.report({"INFO"}, f"Renamed {n} objects. {len(plan.unmatched)} highs unmatched"
                               + (f", {linked} linked and not renamed" if linked else ""))
         return {"FINISHED"}
@@ -566,11 +567,13 @@ def draw_naming(layout, state):
                 col.label(text=f"         was {row.old}")
             if row.close_to:
                 col.label(text=f"         matched, but also close to {row.close_to}: worth a look")
-    unmatched = [row for row in rows if isinstance(row, name_rows.Unmatched)]
-    if unmatched:
-        col.separator()
-        col.label(text="Highs with no low nearby (left as they are)", icon="UNLINKED")
-        for row in unmatched:
+    for kind, title in ((name_rows.Unmatched, "Highs with no low nearby (left as they are)"),
+                        (name_rows.Kept, "Collision meshes and LODs (left as they are)")):
+        left = [row for row in rows if isinstance(row, kind)]
+        if left:
+            col.separator()
+            col.label(text=title, icon="UNLINKED")
+        for row in left:
             r = col.row(align=True)
             r.label(text=f"   {row.name}: {row.reason}")
             op = r.operator("om3d.bake_select", text="", icon="RESTRICT_SELECT_OFF", emboss=False)

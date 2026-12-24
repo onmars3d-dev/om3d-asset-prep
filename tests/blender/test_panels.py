@@ -132,6 +132,21 @@ class Panels(helpers.SceneTest):
         bpy.ops.om3d.bake_name_apply()
         self.assertTrue(self.draw("OM3D_PT_bake_prep"))
 
+    def test_name_pairs_says_what_keeps_its_name(self):
+        state = self.scene.om3d_bake_prep
+        state.name_low, state.name_high = helpers.add_collection("Lows"), helpers.add_collection("Highs")
+        state.name_asset, state.show_naming = "Crate", True
+        for name in ("lid", "lid_LOD1", "UCX_SM_Crate_01"):
+            helpers.cube(name, col=state.name_low)
+        helpers.cube("lid_hp", col=state.name_high)
+        helpers.update()
+        for run in (bpy.ops.om3d.bake_name_preview, bpy.ops.om3d.bake_name_apply):
+            run()
+            texts = self.draw("OM3D_PT_bake_prep")
+            for text in ("SM_Crate_Lid_low", "Collision meshes and LODs (left as they are)",
+                         "   lid_LOD1: LOD1", "   UCX_SM_Crate_01: collision mesh"):
+                self.assertIn(text, texts)
+
     def test_batch_export(self):
         self.build()
         bpy.ops.om3d.scene_prep_check()

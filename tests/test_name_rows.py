@@ -13,7 +13,7 @@ _spec = importlib.util.spec_from_file_location("om3d_name_rows_under_test", _PAT
 name_rows = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(name_rows)
 
-Low, High, Unmatched = name_rows.Low, name_rows.High, name_rows.Unmatched
+Low, High, Unmatched, Kept = name_rows.Low, name_rows.High, name_rows.Unmatched, name_rows.Kept
 
 
 class RoundTrip(unittest.TestCase):
@@ -23,7 +23,8 @@ class RoundTrip(unittest.TestCase):
                 High("lid_bolts", "SM_Crate_Lid_high_Bolts", "hinge_hp"),
                 Low("base", "SM_Crate_Base_low", 0),
                 Low("linked", "", 1),
-                Unmatched("stray_hp", "no low nearby")]
+                Unmatched("stray_hp", "no low nearby"),
+                Kept("UCX_SM_Crate_01", "collision mesh")]
         self.assertEqual(name_rows.decode(name_rows.encode(rows)), rows)
 
     def test_no_rows_is_empty_text(self):
@@ -54,7 +55,7 @@ class DamagedText(unittest.TestCase):
 class Summary(unittest.TestCase):
     def test_counts(self):
         rows = [Low("a", "SM_A_low", 2), High("h1", "SM_A_high", ""), High("h2", "SM_A_high_02", "h9"),
-                Unmatched("u", "no low nearby")]
+                Unmatched("u", "no low nearby"), Kept("lid_LOD1", "LOD1")]
         self.assertEqual(name_rows.counts(rows), {"lows": 1, "highs": 2, "unmatched": 1, "close": 1})
 
 

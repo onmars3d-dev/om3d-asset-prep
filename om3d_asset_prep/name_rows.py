@@ -15,6 +15,8 @@ Low = namedtuple("Low", "old new highs")
 High = namedtuple("High", "old new close_to")
 # A high with no low nearby; it is left as it is.
 Unmatched = namedtuple("Unmatched", "name reason")
+# A collision mesh or an LOD. Those are not part of a bake, so they keep their names.
+Kept = namedtuple("Kept", "name reason")
 
 _LINE = "\n"
 _FIELD = "\x1f"   # object names can hold "|" and most other characters, but not this one
@@ -28,7 +30,7 @@ def encode(rows):
         elif isinstance(r, High):
             lines.append(_FIELD.join(("H", r.old, r.new, r.close_to)))
         else:
-            lines.append(_FIELD.join(("U", r.name, r.reason)))
+            lines.append(_FIELD.join(("K" if isinstance(r, Kept) else "U", r.name, r.reason)))
     return _LINE.join(lines)
 
 
@@ -43,6 +45,8 @@ def decode(text):
             rows.append(High(bits[1], bits[2], bits[3]))
         elif bits[0] == "U" and len(bits) == 3:
             rows.append(Unmatched(bits[1], bits[2]))
+        elif bits[0] == "K" and len(bits) == 3:
+            rows.append(Kept(bits[1], bits[2]))
     return rows
 
 

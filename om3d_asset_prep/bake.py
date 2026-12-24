@@ -573,16 +573,34 @@ class NameEntry:
 class NamePlan:
     entries: list = field(default_factory=list)
     unmatched: list = field(default_factory=list)  # Match with no low
+    kept: list = field(default_factory=list)       # (object that keeps its name, why)
     asset: str = ""
+
+
+def _why_kept(name):
+    """Why Name Pairs leaves an object alone, or ''. LOD0 is the low itself."""
+    lod = naming.split_lod(naming.strip_dup_suffix(name))[1]
+    return "collision mesh" if naming.is_collision_name(name) else f"LOD{lod}" if lod else ""
 
 
 def plan_names(lows, highs, conv, asset, keep_names=True):
     """Work out the new names. Nothing changes until apply_names(). Objects linked from
-    another .blend can't be renamed: they are matched, and planned with the name they have."""
-    lows = sorted([o for o in lows if o.type == "MESH"], key=lambda o: o.name)
-    highs = sorted([o for o in highs if o.type == "MESH"], key=lambda o: o.name)
-    matches = match_highs(lows, highs)
+    another .blend can't be renamed: they are matched, and planned with the name they have.
+    Collision meshes and LODs are not part of a bake, so they are left out."""
     plan = NamePlan(asset=asset)
+
+    def to_name(objs):
+        out = []
+        for o in sorted([o for o in objs if o.type == "MESH"], key=lambda o: o.name):
+            why = _why_kept(o.name)
+            if why:
+                plan.kept.append((o, why))
+            else:
+                out.append(o)
+        return out
+
+    lows, highs = to_name(lows), to_name(highs)
+    matches = match_highs(lows, highs)
     by_low = {lo: [] for lo in lows}
     for m in matches:
         if m.low is None:
@@ -603,7 +621,8 @@ def plan_names(lows, highs, conv, asset, keep_names=True):
 
     for lo in lows:
         part = ""
-        info = conv.parse(naming.strip_dup_suffix(lo.name))
+        name = naming.split_lod(naming.strip_dup_suffix(lo.name))[0]   # without _LOD0
+        info = conv.parse(name)
         if lo.library and info and info["role"] == "low":   # name its highs so they pair with it
             entry = NameEntry(lo, lo.name)
             _name_highs(entry, by_low[lo], conv, info["asset"], info["part"], free, used)
@@ -611,7 +630,7 @@ def plan_names(lows, highs, conv, asset, keep_names=True):
             continue
         if keep_names:
             part = ((info["part"] or info["asset"]) if info
-                    else naming.part_from_name(lo.name, conv.prefix or "", asset))
+                    else naming.part_from_name(name, conv.prefix or "", asset))
         if info and not info["part"] and part.lower() == asset.lower() and free_pair(None):
             part = None   # a one-piece prop that already fits the convention
         else:

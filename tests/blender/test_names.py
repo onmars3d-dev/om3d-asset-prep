@@ -191,6 +191,23 @@ class NamePairsOnGoodNames(helpers.SceneTest):
                                "SM_Crate_low.001": "SM_Crate_Crate_low",
                                "Cube.001": "SM_Crate_Crate_high"})
 
+    def test_collision_meshes_and_lods_keep_their_names(self):
+        """They are not part of the bake, and an LOD sits where the real low is."""
+        kept = {"SM_Crate_low_LOD1": 0, "UCX_SM_Crate_01": 0, "lid_LOD2.001": 5}
+        new = self.rename({"body": 0, "lid": 5, **kept}, {"body_hp": 0, "lid_hp": 5, "UBX_box": 5})
+        self.assertEqual(new, {"body": "SM_Crate_Body_low", "body_hp": "SM_Crate_Body_high",
+                               "lid": "SM_Crate_Lid_low", "lid_hp": "SM_Crate_Lid_high",
+                               "UBX_box": "UBX_box", **{name: name for name in kept}})
+        rows = name_rows.decode(self.scene.om3d_bake_prep.name_lines)
+        self.assertEqual([row for row in rows if isinstance(row, name_rows.Kept)], [
+            name_rows.Kept("SM_Crate_low_LOD1", "LOD1"), name_rows.Kept("UCX_SM_Crate_01", "collision mesh"),
+            name_rows.Kept("lid_LOD2.001", "LOD2"), name_rows.Kept("UBX_box", "collision mesh")])
+
+    def test_lod0_is_the_low_itself(self):
+        self.assertEqual(self.rename({"lid_LOD0": 0, "lid_LOD1": 0}, {"lid_hp": 0}),
+                         {"lid_LOD0": "SM_Crate_Lid_low", "lid_LOD1": "lid_LOD1",
+                          "lid_hp": "SM_Crate_Lid_high"})
+
     def test_a_prop_of_another_asset_becomes_a_part(self):
         self.assertEqual(self.rename({"SM_Crate_low": 0}, {"SM_Crate_high": 0}, asset="Dock"),
                          {"SM_Crate_low": "SM_Dock_Crate_low", "SM_Crate_high": "SM_Dock_Crate_high"})
