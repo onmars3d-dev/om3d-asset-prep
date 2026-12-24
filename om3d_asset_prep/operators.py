@@ -227,11 +227,8 @@ def fix_options(context):
 
 def _confirm(op, context, event, message):
     """A confirm dialog that says what is about to change."""
-    wm = context.window_manager
-    try:
-        return wm.invoke_confirm(op, event, title=op.bl_label, message=message, confirm_text="Fix")
-    except TypeError:      # Blender < 4.1: no custom text
-        return wm.invoke_confirm(op, event)
+    return context.window_manager.invoke_confirm(op, event, title=op.bl_label, message=message,
+                                                 confirm_text="Fix")
 
 
 def fix_target_text(context, scope):

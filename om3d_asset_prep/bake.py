@@ -15,6 +15,7 @@ from mathutils import Vector
 
 from . import mesh_checks
 from . import naming
+from . import scene_checks
 from . import turned_off
 from .placing import FLAT, constrained, depth, flat
 
@@ -156,11 +157,12 @@ def _overlaps(low):
     content = None if low.mode == "EDIT" else _uv_content(low.data)
     if content in overlap_counts:
         return overlap_counts[content]
-    bm = mesh_checks_bmesh(low)
+    bm, owned = scene_checks.read_bmesh(low)
     try:
         n = len(mesh_checks.uv_overlap(bm).get("faces", ()))
     finally:
-        bm.free()
+        if owned:
+            bm.free()
     if content is not None:
         overlap_counts[content] = n
     return n
@@ -192,17 +194,6 @@ def check_pair(pair):
         if r0.rotation_difference(r).angle > 1e-3 or (s - s0).length > 1e-3 * max(s0.length, 1e-6):
             out.append(f"{obj.name}: rotation/scale differs from {ref.name}")
     return out
-
-
-def mesh_checks_bmesh(obj):
-    import bmesh
-    bm = bmesh.new()
-    if obj.mode == "EDIT":
-        bm.free()
-        bm = bmesh.from_edit_mesh(obj.data).copy()
-    else:
-        bm.from_mesh(obj.data)
-    return bm
 
 
 # --------------------------------------------------------------------------

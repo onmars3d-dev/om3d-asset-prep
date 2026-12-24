@@ -229,14 +229,8 @@ def hard_edge_indices(me):
     nl = len(me.loops)
     if nl == 0:
         return frozenset()
-    try:
-        cn = me.corner_normals  # Blender 4.1+
-        normals = np.empty(nl * 3, dtype=np.float32)
-        cn.foreach_get("vector", normals)
-    except AttributeError:
-        me.calc_normals_split()
-        normals = np.empty(nl * 3, dtype=np.float32)
-        me.loops.foreach_get("normal", normals)
+    normals = np.empty(nl * 3, dtype=np.float32)
+    me.corner_normals.foreach_get("vector", normals)
     normals = normals.reshape(nl, 3)
     verts = np.empty(nl, dtype=np.int64)
     edges = np.empty(nl, dtype=np.int64)
