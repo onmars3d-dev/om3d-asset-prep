@@ -446,22 +446,21 @@ SAME_PLACE = 0.1   # share of the tolerance: verts this close are in one place, 
 def overlapping_verts(bm, tol=1e-4):
     """Verts sitting on top of each other without being merged. Verts joined by very short edges,
     like the rows of a thin bevel, are real detail, unless the edge has next to no length."""
-    verts = list(bm.verts)
+    verts = [v for v in bm.verts if v.co.length_squared < math.inf]      # False when a number is broken
     if len(verts) < 2:
         return {}
     kd = kdtree.KDTree(len(verts))
     for i, v in enumerate(verts):
         kd.insert(v.co, i)
     kd.balance()
-    same_place = {v for e in bm.edges if e.calc_length() <= tol * SAME_PLACE for v in e.verts}
     hit = []
     for v in verts:
-        if v not in same_place:
-            near = kd.find_range(v.co, tol)
-            if len(near) < 2:
-                continue
+        _itself, (_co, _i, dist) = kd.find_n(v.co, 2)       # the nearest other one
+        if dist > tol:
+            continue
+        if dist > tol * SAME_PLACE:
             # leave out v itself and what its short edges lead to
-            near = {verts[j] for _co, j, _dist in near} - {v}
+            near = {verts[j] for _co, j, _dist in kd.find_range(v.co, tol)} - {v}
             todo = [v]
             while todo:
                 at = todo.pop()

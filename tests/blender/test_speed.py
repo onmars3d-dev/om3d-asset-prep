@@ -175,10 +175,12 @@ class HighlightRedraw(helpers.SceneTest):
 
 
 class OverlappingVerts(helpers.SceneTest):
-    def check_time(self, scale):
+    def check_time(self, scale, faces=True):
         bm = bmesh.new()
         self.addCleanup(bm.free)
         bmesh.ops.create_grid(bm, x_segments=60, y_segments=60, size=1)
+        if not faces:
+            bmesh.ops.delete(bm, geom=bm.edges[:], context="EDGES_FACES")
         for v in bm.verts:
             v.co *= scale
         bm.verts.new((5, 0, 0))
@@ -189,6 +191,12 @@ class OverlappingVerts(helpers.SceneTest):
     def test_a_part_scaled_to_nothing_is_as_fast_as_the_same_part_at_full_size(self):
         full, none = self.check_time(1)
         collapsed, listed = self.check_time(0)
+        self.assertEqual((none, listed), (0, 61 * 61))
+        self.assertLess(collapsed, full * 20)
+
+    def test_so_are_thousands_of_loose_verts_in_one_place(self):
+        full, none = self.check_time(1)
+        collapsed, listed = self.check_time(0, faces=False)
         self.assertEqual((none, listed), (0, 61 * 61))
         self.assertLess(collapsed, full * 20)
 
