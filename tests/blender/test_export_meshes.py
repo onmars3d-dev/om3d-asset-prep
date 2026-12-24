@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Batch Export: what is inside the files."""
 import math
+import os
 
 import bmesh
 import bpy
@@ -47,3 +48,42 @@ class Pivot(helpers.SceneTest):
         for axis in range(3):
             values = [v[axis] for v in verts]
             self.assertAlmostEqual(min(values) + max(values), 0.0, delta=1e-4)
+
+
+class LinkedObjects(helpers.SceneTest):
+    """Assets linked from another .blend, next to local ones."""
+
+    def setUp(self):
+        super().setUp()
+        col = helpers.add_collection("LibAssets")
+        helpers.cube("SM_Lib_low", col=col)
+        helpers.cube("SM_Lib_high", col=col)
+        lib = self.path("lib.blend")
+        bpy.data.libraries.write(lib, {col})
+        bpy.ops.wm.read_homefile(use_factory_startup=True, use_empty=True)
+        self.scene = bpy.context.scene
+        with bpy.data.libraries.load(lib, link=True) as (_there, here):
+            here.collections = ["LibAssets"]
+        self.scene.collection.children.link(here.collections[0])
+
+    def test_bake_files_are_written_for_linked_and_local_assets(self):
+        helpers.cube("SM_Zed_low", (4, 0, 0))
+        helpers.cube("SM_Zed_high", (4, 0, 0))
+        self.export("SUBSTANCE")
+        self.assertEqual(self.files(), ["Lib/SM_Lib_high.fbx", "Lib/SM_Lib_low.fbx",
+                                        "Zed/SM_Zed_high.fbx", "Zed/SM_Zed_low.fbx"])
+        self.assertTrue(os.path.exists(self.path("om3d_export_log.txt")))
+        self.assertEqual(sorted(o.name for o in bpy.data.objects),
+                         ["SM_Lib_high", "SM_Lib_low", "SM_Zed_high", "SM_Zed_low"])
+        for rel in self.files():
+            with self.subTest(file=rel):
+                self.assertEqual(list(helpers.import_fbx(self.path(rel))),
+                                 [os.path.basename(rel)[:-4]])
+
+    def test_a_local_object_with_the_same_name_as_a_linked_one(self):
+        helpers.cube("SM_Lib_low", (4, 0, 0))
+        self.scene.collection.children.unlink(self.scene.collection.children[0])
+        self.export("SUBSTANCE")
+        self.assertEqual(self.files(), ["Lib/SM_Lib_low.fbx"])
+        self.assertIsNotNone(self.scene.objects.get("SM_Lib_low"))
+        self.assertEqual(list(helpers.import_fbx(self.path("Lib/SM_Lib_low.fbx"))), ["SM_Lib_low"])

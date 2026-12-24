@@ -421,7 +421,9 @@ def _write(context, dg, tmp_col, job, f, s):
         wanted = [(i.name, [i.obj]) for i in f.items] + list(f.merge)
         for name, _objs in wanted:  # free up the names the copies need
             other = bpy.data.objects.get(name)
-            if other is not None:
+            # a linked object can't be renamed, and doesn't need to be: names only have to
+            # be unique within one .blend
+            if other is not None and other.library is None:
                 renamed.append((other, name))
                 other.name = name + TMP_SUFFIX
         for name, objs in wanted:
