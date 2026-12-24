@@ -91,6 +91,33 @@ class TurnedOff(helpers.SceneTest):
             self.assertStill(before)
 
     @each_way
+    def test_a_cutter_of_a_part_that_is_off_but_has_a_child_that_is_on(self):
+        """The child makes Blender work out where the part is, but not where its cutter is."""
+        part = helpers.cube("SM_P_low", (3, 4, 5), col=self.off)
+        cutter = helpers.cube("Cutter", (3, 4, 5.5), 0.5, self.off)
+        cutter.scale = (2, 2, 2)
+        part.modifiers.new("Cut", "BOOLEAN").object = cutter
+        helpers.cube("Child", (1, 0, 0)).parent = part
+        before = {o.name: helpers.world_verts(o) for o in self.scene.objects}
+        self.reopen_turned_off()
+        self.fix_only(scope="ALL", fix_transforms=True)
+        self.assertStill(before)
+
+    @each_way
+    def test_an_object_on_a_path(self):
+        data = bpy.data.curves.new("Path", "CURVE")
+        data.dimensions, data.use_path = "3D", True
+        data.splines.new("POLY").points.add(1)
+        data.splines[0].points[1].co = (4, 5, 6, 1)
+        data.eval_time = 50
+        obj = helpers.cube("SM_C_low", (1, 0, 0), col=self.off)
+        obj.parent, obj.scale = helpers.add_object("Path", data), (2, 2, 2)
+        before = {"SM_C_low": helpers.world_verts(obj)}
+        self.reopen_turned_off()
+        self.fix_only(scope="ALL", fix_transforms=True, fix_flatten=True, fix_origin="BOTTOM")
+        self.assertStill(before)
+
+    @each_way
     def test_removing_the_group_empty_above_it(self):
         empty = helpers.add_object("Grp", None)
         empty.location = (4, 5, 6)

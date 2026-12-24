@@ -211,9 +211,10 @@ def _would_change(plans):
         return {}
 
     depsgraph = bpy.context.evaluated_depsgraph_get()
+    on = turned_off.turned_on(bpy.context.view_layer)
     changed = {user for user, m, *_ in uses   # these can't be tried
                if (user.type != "MESH" or _linked(user) or not m.show_viewport
-                   or not user.evaluated_get(depsgraph).is_evaluated)}
+                   or user not in on and not turned_off.has_modifiers_applied(user, depsgraph))}
     tried = [use for use in uses if use[0] not in changed]
     before = {user: _shape(user, depsgraph) for user in {use[0] for use in tried}}
     copies, meshes, collections = {}, [], []
@@ -242,6 +243,7 @@ def _would_change(plans):
             bpy.data.collections.remove(col)
         for me in meshes:
             bpy.data.meshes.remove(me)   # and the object that uses it
+        turned_off.refresh(bpy.context)
     return {obj: user.name for user, *_, read in uses if user in changed for obj in read}
 
 
