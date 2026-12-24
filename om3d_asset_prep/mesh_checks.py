@@ -10,6 +10,7 @@ import math
 
 import numpy as np
 from mathutils import kdtree
+from mathutils.bvhtree import BVHTree
 
 
 def ngons(bm):
@@ -82,7 +83,6 @@ def _mostly_inward(island, samples=40):
     """Ray parity: from a face, shoot along its normal and count how often the ray crosses
     the shell. Odd = the normal points into the shell. True when most sampled faces do.
     Confirms a negative volume, which can also come from a shell that folds through itself."""
-    from mathutils.bvhtree import BVHTree
     index = {}
     verts, polys = [], []
     for f in island:
@@ -385,7 +385,7 @@ def overlapping_faces(bm, tol=1e-4, min_share=0.01):
     for lt in _loop_tris(bm):
         a, b, c = (l.vert.co for l in lt)
         n = (b - a).cross(c - a)
-        if n.length < 1e-12:
+        if not 1e-12 <= n.length < math.inf:
             continue
         n.normalize()
         raw = n.copy()
@@ -465,50 +465,48 @@ def tverts(bm, tol=1e-4, angle_eps=0.01):
     1. A vert that makes a straight (180 degree) corner in a face, so it sits
        in the middle of a side. The face is really a triangle or n-gon.
     2. A border vert touching another border edge it isn't connected to
-       (a T-junction crack).
+       (a T-junction crack), further than tol from the edge's ends.
     """
-    found = {}
-    limit = math.pi - angle_eps
-    for f in bm.faces:
-        for lp in f.loops:
-            if lp.edge.calc_length() < 1e-9 or lp.link_loop_prev.edge.calc_length() < 1e-9:
-                continue
-            if lp.calc_angle() > limit:
-                found[lp.vert] = None
-
-    border = [e for e in bm.edges if len(e.link_faces) == 1]
+    found = dict.fromkeys(_straight_corners(bm, angle_eps))
+    border = [e for e in bm.edges if len(e.link_faces) == 1 and 1e-9 < e.calc_length() < math.inf]
     if border:
-        cell = max(sum(e.calc_length() for e in border) / len(border), tol * 10.0)
-        grid = {}
-        for e in border:
-            a, b = e.verts[0].co, e.verts[1].co
-            lo = [int(math.floor((min(a[i], b[i]) - tol) / cell)) for i in range(3)]
-            hi = [int(math.floor((max(a[i], b[i]) + tol) / cell)) for i in range(3)]
-            if any(hi[i] - lo[i] > 32 for i in range(3)):
-                continue
-            for gx in range(lo[0], hi[0] + 1):
-                for gy in range(lo[1], hi[1] + 1):
-                    for gz in range(lo[2], hi[2] + 1):
-                        grid.setdefault((gx, gy, gz), []).append(e)
-        for v in {v for e in border for v in e.verts}:
+        # The tree takes no edges, so each one goes in as a triangle that has its end twice.
+        tree = BVHTree.FromPolygons([v.co for e in border for v in (*e.verts, e.verts[1])],
+                                    [(i, i + 1, i + 2) for i in range(0, 3 * len(border), 3)],
+                                    all_triangles=True)
+        for v in dict.fromkeys(v for e in border for v in e.verts):
             if v in found:
                 continue
-            key = tuple(int(math.floor(v.co[i] / cell)) for i in range(3))
-            for e in grid.get(key, ()):
-                if v in e.verts:
-                    continue
-                a, b = e.verts[0].co, e.verts[1].co
-                ab = b - a
-                l2 = ab.length_squared
-                if l2 < 1e-18:
-                    continue
-                t = (v.co - a).dot(ab) / l2
-                if t <= 0.001 or t >= 0.999:
-                    continue
-                if (a + ab * t - v.co).length <= tol:
+            for _co, _normal, i, _dist in tree.find_nearest_range(v.co, tol):
+                a, b = border[i].verts
+                along = b.co - a.co
+                length = along.length
+                if v not in (a, b) and tol < (v.co - a.co).dot(along) / length < length - tol:
                     found[v] = None
                     break
     return {"verts": list(found)}
+
+
+def _straight_corners(bm, angle_eps):
+    """Verts that have a corner of 180 degrees in a face, give or take angle_eps."""
+    verts = list(bm.verts)
+    bm.verts.index_update()
+    size = np.array([len(f.verts) for f in bm.faces], dtype=np.int64)
+    if not len(size):
+        return []
+    co = np.array([v.co[:] for v in verts])
+    corner = np.array([v.index for f in bm.faces for v in f.verts])
+    end = np.cumsum(size)
+    start = end - size
+    before, after = np.arange(-1, len(corner) - 1), np.arange(1, len(corner) + 1)
+    before[start], after[end - 1] = end - 1, start
+    with np.errstate(invalid="ignore"):         # coordinates that are no numbers
+        to = co[corner] - co[corner[before]]
+        on = co[corner[after]] - co[corner]
+        long = np.linalg.norm(to, axis=1), np.linalg.norm(on, axis=1)
+        straight = (np.einsum("ij,ij->i", to, on) > math.cos(angle_eps) * long[0] * long[1])
+        straight &= (long[0] > 1e-9) & (long[1] > 1e-9)
+    return [verts[i] for i in np.unique(corner[straight])]
 
 
 def mesh_scale(obj):

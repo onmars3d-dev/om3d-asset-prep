@@ -175,6 +175,62 @@ class OneToleranceForEveryScale(CheckTest):
         self.assertEqual(len(me.polygons), 2)
 
 
+class TVerts(CheckTest):
+    """A vert in the middle of a side of a face: of its own face, or of one next to it that
+    isn't connected there."""
+
+    def listed(self, coords, faces):
+        me = bpy.data.meshes.new("SM_Wall_low")
+        me.from_pydata(coords, [], faces)
+        helpers.add_object("SM_Wall_low", me)
+        self.check()
+        return sum(issue.count for issue in self.prep.issues if issue.key == "tverts")
+
+    def wall(self, parts, length=10.0):
+        """One big face next to a strip that is cut in parts."""
+        big = [(0, 0, 0), (length, 0, 0), (length, 5, 0), (0, 5, 0)]
+        strip = [(length * i / parts, y, 0) for y in (-0.1, 0) for i in range(parts + 1)]
+        faces = [(0, 1, 2, 3)]
+        for i in range(4, 4 + parts):
+            faces.append((i, i + 1, i + parts + 2, i + parts + 1))
+        return big + strip, faces
+
+    def test_a_long_side_next_to_short_ones(self):
+        for parts in (4, 40, 100, 1000):
+            self.assertEqual(self.listed(*self.wall(parts)), parts - 1, parts)
+            bpy.data.objects.remove(self.scene.objects["SM_Wall_low"])
+
+    def test_a_straight_corner_in_a_face(self):
+        square = [(0, 0, 0), (1, 0, 0), (2, 0, 0), (2, 2, 0), (0, 2, 0)]
+        self.assertEqual(self.listed(square, [(0, 1, 2, 3, 4)]), 1)
+
+    def test_corners_of_parts_that_only_touch(self):
+        """Two squares side by side, not merged: overlapping verts, but no T-verts."""
+        coords, faces = [], []
+        for x in (0, 1):
+            faces.append(tuple(range(len(coords), len(coords) + 4)))
+            coords += [(x, 0, 0), (x + 1, 0, 0), (x + 1, 1, 0), (x, 1, 0)]
+        self.assertEqual(self.listed(coords, faces), 0)
+
+
+class VertsWithoutAPlace(CheckTest):
+    """A broken file can have verts whose coordinates are no numbers (NaN) or endless."""
+
+    @staticmethod
+    def grid(bm):
+        bmesh.ops.create_grid(bm, x_segments=4, y_segments=4, size=1)
+        bm.loops.layers.uv.new()
+
+    def test_the_other_objects_are_still_checked(self):
+        helpers.cube("SM_Crate_low").scale = (2, 1, 1)
+        for value in (float("nan"), float("inf")):
+            for i in (0, 12):       # on the border and in the middle
+                obj = helpers.bm_object("SM_Broken_low", self.grid)
+                obj.data.vertices[i].co.x = value
+                self.assertEqual(self.check()["scale_nonuniform"], ["SM_Crate_low"])
+                bpy.data.objects.remove(obj)
+
+
 class HardEdgesInEditMode(CheckTest):
     """Tab into Edit Mode doesn't change the shading, so it doesn't change the list either."""
 
