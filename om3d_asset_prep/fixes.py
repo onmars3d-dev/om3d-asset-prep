@@ -655,20 +655,26 @@ def _fix_materials(meshes, opt, rep):
                 rep.skip("materials", f"{obj.name} (mesh shared with {_other_users(me)} other object(s))")
                 continue
             used = {p.material_index for p in me.polygons}
-            removed = 0
+            gone = []
             for i in reversed(empty):
-                slot = obj.material_slots[i]
-                if slot.link != "DATA":
+                if obj.material_slots[i].link != "DATA":
                     rep.skip("materials", f"{obj.name} slot {i + 1} (linked to the object, not the mesh)")
-                    continue
-                if i in used:
+                elif i in used:
                     rep.skip("materials", f"{obj.name} slot {i + 1} (faces still assigned to it)")
-                    continue
-                removed += 1
-                if not rep.dry_run:
-                    me.materials.pop(index=i)
-            if removed:
-                rep.change("materials", f"{obj.name}: removed {removed} empty slot(s)")
+                else:
+                    gone.append(i)
+            if not gone:
+                continue
+            rep.change("materials", f"{obj.name}: removed {len(gone)} empty slot(s)")
+            if rep.dry_run:
+                continue
+            # pop() moves up what is set on the mesh, but not what is set on the object
+            left = [(s.link, s.material) for i, s in enumerate(obj.material_slots) if i not in gone]
+            for i in gone:
+                me.materials.pop(index=i)
+            for slot, (link, material) in zip(obj.material_slots, left):
+                slot.link = link
+                slot.material = material
     if opt.purge_materials:
         for m in [m for m in bpy.data.materials if m.users == 0 and not m.use_fake_user]:
             if m.library:
