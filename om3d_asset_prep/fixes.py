@@ -34,6 +34,13 @@ STEPS = (
 # Why an object was skipped, as the fix log words it
 FLAT = "scale is 0 on one axis, here or on a parent"
 
+# Modifiers that give the same result in the world whatever the object's own axes, origin
+# and scale are. Add one only together with a case in tests/blender/test_fix_shape.py.
+SAFE_MODIFIERS = {"SUBSURF", "TRIANGULATE", "WEIGHTED_NORMAL", "EDGE_SPLIT", "ARMATURE"}
+# These have a size in the object's own units, so they are safe while the scale stays.
+SAFE_UNLESS_SCALED = {"BEVEL", "SOLIDIFY", "WELD", "MULTIRES"}
+SMOOTH_BY_ANGLE = "Smooth by Angle"   # the node group of Shade Auto Smooth
+
 
 @dataclass
 class FixOptions:
@@ -173,6 +180,21 @@ def _follows_animation(obj):
             return True
         p = p.parent
     return False
+
+
+def _why_shape_changes(obj, scaled, referenced):
+    """Why a new transform or origin would change the shape of this object or another one,
+    or '' when it wouldn't. scaled: the object's scale is about to be applied."""
+    for m in obj.modifiers:
+        if not (m.show_viewport or m.show_render) or m.type in SAFE_MODIFIERS:
+            continue
+        if m.type in SAFE_UNLESS_SCALED and not scaled:
+            continue
+        if m.type == "NODES" and (m.node_group is None
+                                  or m.node_group.name.startswith(SMOOTH_BY_ANGLE)):
+            continue
+        return f"its {m.name} modifier would change the shape; apply the modifier first"
+    return "used by a modifier or constraint" if obj in referenced else ""
 
 
 def _depth(obj):
@@ -393,6 +415,7 @@ def _fix_transforms(meshes, opt, rep):
     if not opt.transforms:
         return
     eps = 1e-6
+    referenced = _referenced_objects()
     for obj in sorted(meshes, key=_depth):
         basis = obj.matrix_basis.copy()
         loc, rot, scale = basis.decompose()
@@ -410,6 +433,10 @@ def _fix_transforms(meshes, opt, rep):
         if (has_scale or has_rot) and any(m.type == "MULTIRES" for m in obj.modifiers):
             # Mesh.transform doesn't rescale Multires displacement; Blender's own Apply does
             rep.skip("transforms", f"{obj.name} (has a Multires modifier; use Object > Apply instead)")
+            continue
+        why = _why_shape_changes(obj, has_scale, referenced)
+        if why:
+            rep.skip("transforms", f"{obj.name} ({why})")
             continue
         if _flat(basis) or _flat(obj.matrix_world):
             rep.skip("transforms", f"{obj.name} ({FLAT})")
@@ -441,6 +468,7 @@ def _fix_origins(meshes, opt, rep):
     if opt.origin == "KEEP":
         return
     import numpy as np
+    referenced = _referenced_objects()
     for obj in meshes:
         if not _single_user_mesh(obj, rep, "origins"):
             continue
@@ -467,6 +495,10 @@ def _fix_origins(meshes, opt, rep):
         if local.length < 1e-6:
             continue
         why = _why_animated(obj)
+        if why:
+            rep.skip("origins", f"{obj.name} ({why})")
+            continue
+        why = _why_shape_changes(obj, False, referenced)
         if why:
             rep.skip("origins", f"{obj.name} ({why})")
             continue

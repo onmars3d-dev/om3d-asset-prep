@@ -46,7 +46,7 @@ How the list works:
 - Live mode re-checks objects a moment after you edit them.
 - Issues with a safe automatic fix show a fix button when you open them: apply rotation and scale, triangulate n-gons, remove collapsed faces, merge by distance, recalculate flipped normals, delete loose geometry, rename to convention and more.
 
-**Fix mode** applies a set of fixes in one go. Tick what you want, click Preview to see what would change, then Fix. The whole fix is one undo step. Objects never move in the world, and anything the add-on can't fix safely (shared meshes, linked data, mirrored scale unless you allow it) is skipped and listed.
+**Fix mode** applies a set of fixes in one go. Tick what you want, click Preview to see what would change, then Fix. The whole fix is one undo step. Objects never move in the world, and anything the add-on can't fix safely (shared meshes, linked data, mirrored scale unless you allow it) is skipped and listed. That includes animated objects and objects with live modifiers whose shape would change, such as Mirror, Array or a Bevel on a scaled object. Apply the modifier first, then run Fix again.
 
 ## Bake Prep
 

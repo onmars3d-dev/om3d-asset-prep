@@ -60,8 +60,7 @@ class LinkedObjects(helpers.SceneTest):
         helpers.cube("SM_Lib_high", col=col)
         lib = self.path("lib.blend")
         bpy.data.libraries.write(lib, {col})
-        bpy.ops.wm.read_homefile(use_factory_startup=True, use_empty=True)
-        self.scene = bpy.context.scene
+        helpers.empty_scene(self)
         with bpy.data.libraries.load(lib, link=True) as (_there, here):
             here.collections = ["LibAssets"]
         self.scene.collection.children.link(here.collections[0])

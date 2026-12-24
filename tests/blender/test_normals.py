@@ -1,7 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Custom and weighted normals keep their directions through Batch Export and Fix."""
-import bpy
-
 import helpers
 
 
@@ -16,8 +14,7 @@ class ExportedNormals(helpers.SceneTest):
     def test_weighted_normals_survive_triangulate(self):
         for preset in ("SUBSTANCE", "MARMOSET"):
             with self.subTest(preset=preset):
-                bpy.ops.wm.read_homefile(use_factory_startup=True, use_empty=True)
-                self.scene = bpy.context.scene
+                helpers.empty_scene(self)
                 obj = helpers.rounded_box("SM_Box_low")
                 helpers.add_weighted_normals(obj)
                 copy = self.check(obj, "Box/SM_Box_low.fbx", preset=preset)

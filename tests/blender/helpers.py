@@ -81,11 +81,16 @@ def import_fbx(path):
     return {o.name: o for o in bpy.data.objects if o.type == "MESH"}
 
 
+def empty_scene(test):
+    """Start over with an empty file."""
+    bpy.ops.wm.read_homefile(use_factory_startup=True, use_empty=True)
+    test.scene = bpy.context.scene
+    test.prep = test.scene.om3d_scene_prep
+
+
 class SceneTest(unittest.TestCase):
     def setUp(self):
-        bpy.ops.wm.read_homefile(use_factory_startup=True, use_empty=True)
-        self.scene = bpy.context.scene
-        self.prep = self.scene.om3d_scene_prep
+        empty_scene(self)
         self.folder = tempfile.mkdtemp(prefix="om3d_asset_prep_")
         self.addCleanup(shutil.rmtree, self.folder, ignore_errors=True)
 

@@ -1,6 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Fix never changes what an object looks like in the scene. What it can't do safely,
 it skips and lists."""
+import glob
+import os
+
+import bpy
+
 import helpers
 
 
@@ -211,3 +216,138 @@ class AnimatedObjects(FixTest):
         obj = helpers.cube("SM_A_low", (1, 0, 0))
         obj.keyframe_insert("location", frame=1)
         self.assertEqual(self.skipped(self.fix(), "SM_A_low"), "")
+
+
+def smooth_by_angle():
+    """The node group behind Shade Auto Smooth, from the assets that come with Blender."""
+    folder = os.path.join(bpy.utils.system_resource("DATAFILES"), "assets")
+    for path in glob.glob(os.path.join(folder, "**", "*.blend"), recursive=True):
+        with bpy.data.libraries.load(path) as (there, here):
+            if "Smooth by Angle" in there.node_groups:
+                here.node_groups = ["Smooth by Angle"]
+        if here.node_groups:
+            return here.node_groups[0]
+    raise AssertionError("Smooth by Angle not found")
+
+
+class Modifiers(FixTest):
+    """Many modifiers work along the object's own axes, from its origin or in its units,
+    so changing the transform under them changes the result."""
+
+    def block(self, name="SM_A_low", **kw):
+        """A box that is off center and different on every side."""
+        obj = helpers.cube(name, **kw)
+        for v in obj.data.vertices:
+            v.co = (v.co.x + 0.5, v.co.y * 0.6, v.co.z + 0.7)
+        return obj
+
+    def run_case(self, modifier, listed, settings, transform, **values):
+        with self.subTest(modifier=modifier, settings=settings, transform=transform):
+            helpers.empty_scene(self)
+            obj = self.block(loc=(1, 2, 3))
+            if modifier == "Smooth by Angle":
+                obj.modifiers.new(modifier, "NODES").node_group = smooth_by_angle()
+            else:
+                mod = obj.modifiers.new(modifier.title(), modifier)
+                for key, value in values.items():
+                    setattr(mod, key, value)
+            for key, value in transform.items():
+                setattr(obj, key, value)
+            before = helpers.world_verts(obj)
+            log = self.fix_only(**settings)
+            self.assertLess(helpers.max_move(before, helpers.world_verts(obj)), 1e-4)
+            line = self.skipped(log, "SM_A_low")
+            if listed:
+                self.assertIn(modifier.title(), line)
+            else:
+                self.assertEqual(line, "")
+                self.assertNotEqual(log, "")
+
+    TURN = {"rotation_euler": (0.3, 0.4, 1.2)}
+    SCALE = {"rotation_euler": (0.3, 0.4, 1.2), "scale": (0.5, 0.5, 0.5)}
+    APPLY = {"fix_transforms": True}
+    ORIGIN = {"fix_origin": "BOUNDS"}
+
+    def test_modifiers_that_need_the_axes_are_skipped(self):
+        self.run_case("MIRROR", True, self.APPLY, self.TURN)
+        self.run_case("ARRAY", True, self.APPLY, self.TURN, count=3)
+        self.run_case("MIRROR", True, self.ORIGIN, {})
+        self.run_case("CAST", True, self.ORIGIN, {}, factor=0.5)
+
+    def test_modifiers_with_a_size_are_skipped_only_when_scale_changes(self):
+        for kind, values in (("BEVEL", {"width": 0.1}), ("SOLIDIFY", {"thickness": 0.1}),
+                             ("WELD", {"merge_threshold": 0.01})):
+            self.run_case(kind, True, self.APPLY, self.SCALE, **values)
+            self.run_case(kind, False, self.APPLY, self.TURN, **values)
+            self.run_case(kind, False, self.ORIGIN, self.SCALE, **values)
+
+    def test_safe_modifiers_are_not_skipped(self):
+        for kind, values in (("SUBSURF", {"levels": 2}), ("TRIANGULATE", {}), ("EDGE_SPLIT", {}),
+                             ("WEIGHTED_NORMAL", {}), ("Smooth by Angle", {})):
+            self.run_case(kind, False, self.APPLY, self.SCALE, **values)
+            self.run_case(kind, False, self.ORIGIN, self.SCALE, **values)
+
+    def test_a_modifier_that_is_switched_off_does_not_count(self):
+        self.run_case("MIRROR", False, self.APPLY, self.TURN, show_viewport=False, show_render=False)
+
+    def test_a_posed_armature_is_safe(self):
+        for settings in (self.APPLY, self.ORIGIN):
+            with self.subTest(settings=settings):
+                helpers.empty_scene(self)
+                rig = helpers.add_object("Rig", bpy.data.armatures.new("Rig"))
+                rig.location, rig.rotation_euler = (0.5, 1, 0), (0, 0.2, 0.4)
+                bpy.context.view_layer.objects.active = rig
+                bpy.ops.object.mode_set(mode="EDIT")
+                bone = rig.data.edit_bones.new("Bone")
+                bone.head, bone.tail = (0, 0, 0), (0, 0, 1)
+                bpy.ops.object.mode_set(mode="OBJECT")
+                rig.pose.bones["Bone"].rotation_mode = "XYZ"
+                rig.pose.bones["Bone"].rotation_euler = (0.6, 0.3, 0)
+                obj = self.block()
+                obj.vertex_groups.new(name="Bone").add([0, 1, 2], 1.0, "REPLACE")
+                obj.modifiers.new("Armature", "ARMATURE").object = rig
+                obj.parent, obj.scale, obj.rotation_euler = rig, (2, 2, 2), (0.1, 0.5, 0)
+                before = helpers.world_verts(obj)
+                log = self.fix_only(**settings)
+                self.assertEqual(self.skipped(log, "SM_A_low"), "")
+                self.assertLess(helpers.max_move(before, helpers.world_verts(obj)), 1e-4)
+
+    def test_origin_of_a_sculpted_multires_mesh(self):
+        obj, shape = self.block(), self.block("Shape")
+        mod = obj.modifiers.new("Multires", "MULTIRES")
+        bpy.context.view_layer.objects.active = obj
+        bpy.ops.object.multires_subdivide(modifier="Multires")
+        sub = shape.modifiers.new("Subdivision", "SUBSURF")
+        sub.levels = mod.levels = 1
+        shape.modifiers.new("Displace", "DISPLACE").strength = 0.2
+        helpers.update()
+        shape.select_set(True)
+        obj.select_set(True)
+        bpy.ops.object.multires_reshape(modifier="Multires")
+        before = helpers.world_verts(obj)
+        self.assertLess(helpers.max_move(before, helpers.world_verts(shape)), 0.05)
+        bpy.data.objects.remove(shape)
+        log = self.fix_only(**self.ORIGIN)
+        self.assertEqual(self.skipped(log, "SM_A_low"), "")
+        self.assertLess(helpers.max_move(before, helpers.world_verts(obj)), 1e-4)
+
+    def test_a_mesh_another_object_mirrors_across_keeps_its_transform_and_origin(self):
+        for settings in (self.APPLY, self.ORIGIN):
+            with self.subTest(settings=settings):
+                helpers.empty_scene(self)
+                center = self.block("SM_C_low", loc=(1, 0, 0))
+                center.rotation_euler.z = 0.5
+                obj = self.block()
+                obj.modifiers.new("Mirror", "MIRROR").mirror_object = center
+                before = helpers.world_verts(obj)
+                log = self.fix_only(**settings)
+                self.assertLess(helpers.max_move(before, helpers.world_verts(obj)), 1e-4)
+                self.assertIn("used by", self.skipped(log, "SM_C_low"))
+
+    def test_preview_lists_the_same_objects(self):
+        obj = self.block()
+        obj.modifiers.new("Mirror", "MIRROR")
+        obj.rotation_euler.z = 1
+        helpers.update()
+        bpy.ops.om3d.scene_prep_fix(dry_run=True)
+        self.assertIn("Mirror", self.skipped(self.prep.fix_lines, "SM_A_low"))
