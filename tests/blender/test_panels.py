@@ -106,7 +106,7 @@ class Panels(helpers.SceneTest):
     def test_scene_prep_says_when_a_dense_mesh_changed(self):
         self.build()
         bpy.ops.om3d.scene_prep_check()
-        line = "Dense mesh changed: run Check Scene again"
+        line = "Dense mesh changed: check again"
         self.assertNotIn(line, self.draw("OM3D_PT_scene_prep"))
         report._held["outdated"].add("SM_Box_Body_low")
         self.assertIn(line, self.draw("OM3D_PT_scene_prep"))

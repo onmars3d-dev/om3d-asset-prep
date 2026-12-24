@@ -288,6 +288,23 @@ class OM3D_PT_asset_prep(bpy.types.Panel):
         col.label(text=prefs.convention().describe(), icon="SORTALPHA")
 
 
+def _count(row, n):
+    """A count at the right of a row, just wide enough to be read in full."""
+    text = _fmt(n)
+    cell = row.row(align=True)
+    cell.alignment = "RIGHT"
+    cell.ui_units_x = 0.45 + 0.35 * len(text)
+    cell.label(text=text)
+
+
+def _icons(row):
+    """A place for the icon buttons of a row. A bit narrower than usual, which leaves room for
+    the name of the issue at the normal width of the sidebar."""
+    icons = row.row(align=True)
+    icons.scale_x = 0.85
+    return icons
+
+
 def _issue_buttons(row, item, object_name=""):
     """Select and edit buttons, same on parent and child rows."""
     if item.level == "FILE":
@@ -415,15 +432,19 @@ class OM3D_PT_scene_prep(bpy.types.Panel):
         row.prop(state, "show_overlay", toggle=True, icon="OVERLAY")
         sub = row.row(align=True)
         sub.active = state.show_overlay
-        sub.prop(prefs, "highlight_color", text="")
+        swatch = sub.row(align=True)
+        swatch.ui_units_x = 1.3
+        swatch.prop(prefs, "highlight_color", text="")
         sub.prop(prefs, "highlight_style", expand=True, icon_only=True)
         sub.prop(prefs, "highlight_xray", text="", icon="XRAY")
-        row.prop(state, "live_update", toggle=True, icon="FILE_REFRESH")
+        live = row.row(align=True)
+        live.ui_units_x = 3.7
+        live.prop(state, "live_update", toggle=True, icon="FILE_REFRESH")
         if state.show_overlay and not overlay.has_geometry() and any(
                 i.level == "ELEMENT" for i in state.issues):
-            layout.label(text="Run Check Scene to show the highlight", icon="INFO")
+            layout.label(text="Check Scene shows the highlight", icon="INFO")
         if check_report.outdated(context.scene):
-            layout.label(text="Dense mesh changed: run Check Scene again", icon="INFO")
+            layout.label(text="Dense mesh changed: check again", icon="INFO")
 
         legend = layout.column(align=True)
         legend.prop(state, "show_legend", emboss=False,
@@ -440,23 +461,21 @@ class OM3D_PT_scene_prep(bpy.types.Panel):
         for item in state.issues:
             box = layout.box()
             row = box.row(align=True)
-            row.prop(item, "expanded", text="", emboss=False,
-                     icon="TRIA_DOWN" if item.expanded else "TRIA_RIGHT")
+            _icons(row).prop(item, "expanded", text="", emboss=False,
+                             icon="TRIA_DOWN" if item.expanded else "TRIA_RIGHT")
             name = row.row(align=True)
             name.alert = item.severity == "ERROR"
             name.alignment = "LEFT"
             op = name.operator("om3d.scene_prep_toggle", text=item.label, emboss=False,
                                icon=SEVERITY_ICON.get(item.severity, "DOT"))
             op.key = item.key
-            cnt = row.row(align=True)
-            cnt.alignment = "RIGHT"
-            cnt.label(text=_fmt(item.count if item.level == "ELEMENT"
-                                else (item.object_count or item.count)))
+            _count(row, item.count if item.level == "ELEMENT" else item.object_count or item.count)
+            icons = _icons(row)
             if item.level == "ELEMENT":
-                row.prop(item, "show_in_viewport", text="", emboss=False,
-                         icon="HIDE_OFF" if item.show_in_viewport else "HIDE_ON")
-            _issue_buttons(row, item)
-            op = row.operator("om3d.scene_prep_refresh_issue", text="", icon="FILE_REFRESH")
+                icons.prop(item, "show_in_viewport", text="", emboss=False,
+                           icon="HIDE_OFF" if item.show_in_viewport else "HIDE_ON")
+            _issue_buttons(icons, item)
+            op = icons.operator("om3d.scene_prep_refresh_issue", text="", icon="FILE_REFRESH")
             op.key = item.key
 
             if not item.expanded:
@@ -474,10 +493,8 @@ class OM3D_PT_scene_prep(bpy.types.Panel):
                     continue
                 r.label(text=obj_name, icon="OBJECT_DATA")
                 if n > 1 or item.level == "ELEMENT":
-                    c = r.row(align=True)
-                    c.alignment = "RIGHT"
-                    c.label(text=_fmt(n))
-                _issue_buttons(r, item, obj_name)
+                    _count(r, n)
+                _issue_buttons(_icons(r), item, obj_name)
 
 
 classes = (

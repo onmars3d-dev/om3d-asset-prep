@@ -59,6 +59,7 @@
 - Explode checks each pair once instead of twice, so it takes about half as long on lows with many UV faces.
 - Ctrl+Z after a fix brings the issue list back as it was. Before, Check Scene, Find Pairs, the Name Pairs preview and the exports added no undo step, so one Ctrl+Z emptied their lists too.
 - The highlight has the colour of its swatch. Before, it was drawn lighter: orange came out yellow.
+- The issue list and the Dry Run buttons use the space of a normal-width sidebar better: counts are no longer cut off and nearly all issue names fit.
 - Internal: tests that need Blender live in `tests/blender/`. Its `run_blender_tests.py` says how to run them.
 - Internal: the Name Pairs result list is written and read in one place (`name_rows.py`), with tests.
 - Internal: the check report now lives in `report.py`. Check, Live, the per-issue Refresh and Fix buttons and Batch Export all go through it; the highlight code only draws.

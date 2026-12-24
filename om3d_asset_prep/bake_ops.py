@@ -705,8 +705,9 @@ def draw_bake(panel, context):
         op.target = target
         op.dry_run = False
     r = box.row(align=True)
-    for target, text in (("MARMOSET", "Dry Run Marmoset"), ("SUBSTANCE", "Dry Run Substance")):
-        op = r.operator("om3d.bake_export", text=text, icon="HIDE_OFF")
+    r.label(text="Dry Run", icon="HIDE_OFF")
+    for target, text in (("MARMOSET", "Marmoset"), ("SUBSTANCE", "Substance")):
+        op = r.operator("om3d.bake_export", text=text)
         op.target = target
         op.dry_run = True
     if state.export_lines:
