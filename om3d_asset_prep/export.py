@@ -479,11 +479,31 @@ def run(context, p, s):
     return results
 
 
+def _blocked(path):
+    """True when the file is there and can't be replaced."""
+    if not os.path.isfile(path):
+        return False
+    try:
+        with open(path, "r+b"):
+            return False
+    except OSError:
+        return True
+
+
+def _one_line(exc):
+    """What went wrong. An error in the FBX exporter comes with its whole Python traceback."""
+    lines = [line for line in str(exc).splitlines()
+             if line.strip() and not line.startswith((" ", "Location:", "Error: Python:"))]
+    return lines[-1] if lines else type(exc).__name__
+
+
 def _write(context, dg, tmp_col, job, f, s, blank):
     renamed = []
     temps = []
     try:
         os.makedirs(os.path.dirname(f.path), exist_ok=True)
+        if _blocked(f.path):   # the exporter only finds out at the end, after all the work
+            return (f.path, False, "read-only or open in another program")
         wanted = [(i.name, [i.obj]) for i in f.items] + list(f.merge)
         for name, _objs in wanted:  # free up the names the copies need
             other = bpy.data.objects.get(name)
@@ -526,7 +546,7 @@ def _write(context, dg, tmp_col, job, f, s, blank):
             msg += f" (renamed: {', '.join(bad)})"
         return (f.path, True, msg)
     except Exception as exc:  # report and carry on with the next file
-        return (f.path, False, str(exc))
+        return (f.path, False, _one_line(exc))
     finally:
         for ob in temps:
             me = ob.data

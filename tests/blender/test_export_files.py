@@ -1,5 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Batch Export: which files are written, and which objects are left out."""
+import os
+import stat
+import unittest
+
 import bpy
 
 import helpers
@@ -246,6 +250,62 @@ def add_instancing(obj, realize=False):
         group.links.new(last.outputs[0], node.inputs[0])
         last = node
     obj.modifiers.new("Links", "NODES").node_group = group
+
+
+class FilesThatCannotBeWritten(helpers.SceneTest):
+    """The panel, the message and the log say what is wrong in one line. The rest is exported."""
+
+    CRATE = os.path.join("Crate", "SM_Crate.fbx")
+
+    def setUp(self):
+        super().setUp()
+        helpers.cube("SM_Barrel_low", (3, 0, 0))
+        helpers.cube("SM_Crate_low")
+
+    def result(self):
+        """(the panel's line about SM_Crate.fbx, the message) of an export that fails."""
+        try:
+            os.remove(self.path("Barrel/SM_Barrel.fbx"))
+        except FileNotFoundError:
+            pass
+        lines = self.export()
+        self.assertEqual([line.split(" ")[0] for line in lines], ["ASSET", "FILE", "ASSET", "FAIL", "LOG"])
+        self.assertTrue(os.path.exists(self.path("Barrel/SM_Barrel.fbx")))
+        with open(self.path("om3d_export_log.txt"), encoding="utf-8") as fh:
+            self.assertNotIn("Traceback", fh.read())
+        with self.assertRaises(RuntimeError) as stopped:   # scripts get the message as an exception
+            bpy.ops.om3d.export_batch()
+        return lines[3], str(stopped.exception).strip()
+
+    def assert_blocked(self):
+        with open(self.path(self.CRATE), "rb") as fh:
+            before = fh.read()
+        why = "read-only or open in another program"
+        self.assertEqual(self.result(), (f"FAIL {self.CRATE}|{why}",
+                                         f"Error: 1 of 2 files failed. {self.CRATE}: {why}"))
+        with open(self.path(self.CRATE), "rb") as fh:
+            self.assertEqual(fh.read(), before)
+
+    def test_a_read_only_file(self):
+        self.export()
+        os.chmod(self.path(self.CRATE), stat.S_IREAD)
+        self.addCleanup(os.chmod, self.path(self.CRATE), stat.S_IWRITE)
+        self.assert_blocked()
+
+    @unittest.skipUnless(os.name == "nt", "only Windows keeps others from writing an open file")
+    def test_a_file_that_is_open_in_another_program(self):
+        import _winapi
+        self.export()
+        handle = _winapi.CreateFile(self.path(self.CRATE), _winapi.GENERIC_READ, 1, 0,   # 1: others may read
+                                    _winapi.OPEN_EXISTING, 0, 0)
+        self.addCleanup(_winapi.CloseHandle, handle)
+        self.assert_blocked()
+
+    def test_another_error_is_one_line_too(self):
+        os.makedirs(self.path(self.CRATE))   # a folder where the file should be
+        line, message = self.result()
+        self.assertIn("Permission", line)
+        self.assertEqual(len(message.split("\n")), 1, message)
 
 
 class Instances(helpers.SceneTest):

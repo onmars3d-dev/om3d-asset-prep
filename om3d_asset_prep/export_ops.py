@@ -112,18 +112,21 @@ def do_export(context, objects, s, dry_run, op=None, left_out=()):
         return ["ERR Nothing to export"] + lines, False
     results = [] if dry_run else export.run(context, p, s)
     res = {r[0]: r for r in results}
+
+    def rel(path):
+        return os.path.relpath(path, s.root) if s.root else path
+
     lines = []
     for job in p.assets:
         lines.append(f"ASSET {job.asset}")
         for f in job.files:
-            rel = os.path.relpath(f.path, s.root) if s.root else f.path
             n = len(f.items) + len(f.merge)
             if dry_run:
-                lines.append(f"FILE {rel}|{n} mesh{'es' if n != 1 else ''}, {f.tris:,} tris")
+                lines.append(f"FILE {rel(f.path)}|{n} mesh{'es' if n != 1 else ''}, {f.tris:,} tris")
             else:
                 r = res.get(f.path)
                 tag = "FILE" if r and r[1] else "FAIL"
-                lines.append(f"{tag} {rel}|{r[2] if r else 'not written'}")
+                lines.append(f"{tag} {rel(f.path)}|{r[2] if r else 'not written'}")
         for w in job.warnings:
             lines.append(f"WARN {w}")
     for n, why in p.skipped:
@@ -137,8 +140,8 @@ def do_export(context, objects, s, dry_run, op=None, left_out=()):
         ok = not failed
         if op:
             if failed:
-                op.report({"ERROR"}, f"{len(failed)} of {len(results)} files failed: "
-                                     f"{failed[0][2]}")
+                op.report({"ERROR"}, f"{len(failed)} of {len(results)} files failed. "
+                                     f"{rel(failed[0][0])}: {failed[0][2]}")
             else:
                 op.report({"INFO"}, f"Exported {len(results)} files to {s.root}")
     elif op:
