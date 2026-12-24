@@ -6,14 +6,16 @@ The module holds the report and the highlight geometry for one scene, and after 
 change it does the two follow-ups itself: copy the report into the panel's list
 (scene properties) and hand the geometry to the viewport highlight.
 
-The report is memory only. It is dropped when another file is opened and on undo / redo,
-because Ctrl+Z rewinds the scene and the panel list but can't rewind this module.
+The report is memory only and is dropped when another file is opened. Ctrl+Z and redo rewind
+the scene and the panel list but can't rewind this module, so it keeps the last reports and
+takes back the one that belongs to the list (rewind).
 """
+import copy
 import time
+import uuid
 from dataclasses import replace
 
 import bpy
-from bpy.app.handlers import persistent
 
 from . import mesh_checks
 from . import overlay
@@ -24,12 +26,13 @@ SEP = "\n"
 
 
 def _nothing():
-    return {"scene": None, "report": None, "geometry": {}, "outdated": set(),
+    return {"id": "", "scene": None, "report": None, "geometry": {}, "outdated": set(),
             "scales": {},   # {object name: scale of its mesh when it was checked}
             "names": {}}    # {object: the name it has in all of these}, for the checked meshes
 
 
 _held = {**_nothing(), "ran_at": 0.0}
+_past = {}   # {report_id of a panel list: its report}, for Ctrl+Z and redo
 
 
 # --------------------------------------------------------------------------
@@ -78,9 +81,12 @@ def issue_rows(item):
 # Changing
 # --------------------------------------------------------------------------
 
-def run(context, scope=None):
-    """Check the objects in scope (the panel's scope when None) and keep the result."""
+def run(context, scope=None, fixed=False):
+    """Check the objects in scope (the panel's scope when None) and keep the result.
+    fixed: Fix has just changed them."""
     state = context.scene.om3d_scene_prep
+    if fixed:
+        _forget_changes(context.scene)
     geometry = {}
     objects = _scope_objects(context, scope or state.scope)
     wm = context.window_manager
@@ -146,6 +152,7 @@ def after_fix(context, objects, old_names):
     if rep is None:
         run(context)
         return
+    _forget_changes(context.scene)
     _follow_names(context.scene)
     geometry = _held["geometry"]
     opt = _quick_options(context)
@@ -169,6 +176,39 @@ def drop():
     overlay.clear()
 
 
+def reset():
+    """Forget the earlier reports too. For another file, or when the add-on is switched off."""
+    _past.clear()
+    drop()
+
+
+def note_changes(scene, edited, moved):
+    """Live noticed that these objects changed after the report was made (names in the report).
+    An undo step from right after such a change has the list from before it."""
+    past = _past.get(scene.om3d_scene_prep.report_id)
+    if past is not None:
+        past["edited"].update(edited)
+        past["moved"].update(moved)
+
+
+def rewind(scene):
+    """After Ctrl+Z or redo: go on from the report that belongs to the panel list the scene has
+    now, and highlight what it found. Returns (True when that is another report than before,
+    names of the edited objects it doesn't know yet, names of the moved ones)."""
+    past = _past.get(scene.om3d_scene_prep.report_id)
+    if past is None or past["scene"] != scene.name:
+        drop()
+        return True, set(), set()
+    another = past["id"] != _held["id"]
+    now = {o.session_uid: o for o in scene.objects}
+    # an object that is gone stays a number here, so the next refresh forgets it
+    names = {now.get(uid, uid): name for uid, name in past["names"].items()}
+    _held.update(_copy(past), names=names)
+    overlay.show(scene, _held["geometry"])
+    in_edit_mode = {names[o] for o in now.values() if o in names and o.mode != "OBJECT"}
+    return another, past["edited"] | in_edit_mode, set(past["moved"])
+
+
 def clear(state, full=False):
     """Empty the panel list (and with full, the fix log too) and drop the report."""
     clear_state(state, full)
@@ -178,6 +218,7 @@ def clear(state, full=False):
 def clear_state(state, full=False):
     """Empty one scene's panel list without touching the report held in memory."""
     state.issues.clear()
+    state.report_id = ""
     state.has_run = False
     state.summary = ""
     state.last_run = ""
@@ -196,6 +237,21 @@ def _alive(obj):
         return obj.name is not None
     except ReferenceError:
         return False
+
+
+def _copy(held):
+    """A copy that stays as it is when the report changes."""
+    return {"id": held["id"], "scene": held["scene"], "report": copy.deepcopy(held["report"]),
+            "geometry": {name: dict(found) for name, found in held["geometry"].items()},
+            "outdated": set(held["outdated"]), "scales": dict(held["scales"])}
+
+
+def _forget_changes(scene):
+    """What Live noticed was a fix at work. The undo step from before the fix has none of it."""
+    note = _past.get(scene.om3d_scene_prep.report_id)
+    if note is not None:
+        note["edited"].clear()
+        note["moved"].clear()
 
 
 def _follow_names(scene):
@@ -237,7 +293,13 @@ def _quick_options(context):
 
 def _publish(context, keep_time=True):
     """Copy the held report into the panel list and give the geometry to the highlight."""
-    _store(context.scene.om3d_scene_prep, _held["report"], keep_time)
+    state = context.scene.om3d_scene_prep
+    _store(state, _held["report"], keep_time)
+    state.report_id = _held["id"] = uuid.uuid4().hex
+    _past[state.report_id] = {**_copy(_held), "edited": set(), "moved": set(),
+                              "names": {o.session_uid: n for o, n in _held["names"].items()}}
+    while len(_past) > max(context.preferences.edit.undo_steps, 1):
+        del _past[next(iter(_past))]
     overlay.show(context.scene, _held["geometry"])
 
 
@@ -270,21 +332,3 @@ def _store(state, rep, keep_time):
     state.summary = scene_checks.summary_line(rep)
     if not keep_time:
         state.last_run = time.strftime("%H:%M:%S")
-
-
-@persistent
-def _on_undo_redo(_scene, _depsgraph=None):
-    drop()
-
-
-def register():
-    for handlers in (bpy.app.handlers.undo_post, bpy.app.handlers.redo_post):
-        if _on_undo_redo not in handlers:
-            handlers.append(_on_undo_redo)
-
-
-def unregister():
-    for handlers in (bpy.app.handlers.undo_post, bpy.app.handlers.redo_post):
-        if _on_undo_redo in handlers:
-            handlers.remove(_on_undo_redo)
-    _held.update(_nothing())

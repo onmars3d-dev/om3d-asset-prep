@@ -93,6 +93,7 @@ def forget_live():
     """What Live has noted so far doesn't count."""
     live._dirty.clear()
     live._moved.clear()
+    live._undo.clear()
     if bpy.app.timers.is_registered(live._refresh):
         bpy.app.timers.unregister(live._refresh)
 

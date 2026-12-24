@@ -165,7 +165,7 @@ def clear_on_load(_dummy=None):
     """Opening a file starts Scene Prep, Bake Prep and Batch Export with empty result lists
     (settings like scope, fix options, collections, presets and the export folder are kept)."""
     from . import report as check_report
-    check_report.drop()  # the report is memory-only; never carry it into another file
+    check_report.reset()  # the report is memory-only; never carry it into another file
     for scene in bpy.data.scenes:
         sp = getattr(scene, "om3d_scene_prep", None)
         if sp is not None and (sp.has_run or sp.fix_has_run):

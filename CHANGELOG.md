@@ -56,7 +56,7 @@
 - Name Pairs reads its sample points from each high much faster on dense meshes. The matches are the same.
 - Batch Export, Group By Collection: a collection name with a slash or other path character (`Props/Old`) no longer puts the FBX in a stray subfolder. The file is named `SM_Props_Old.fbx`, matching its folder.
 - The Fix button on a single Collapsed faces issue now uses the Collapsed Face Threshold preference, like the main Fix button.
-- Ctrl+Z (and redo) now clears the green highlight. Before, after Fix and then undo, the highlight kept showing the fixed mesh on top of the un-fixed one. Click Check Scene to bring it back.
+- Ctrl+Z and redo bring the green highlight back as it was, together with the issue list, and Live goes on from there. Before, after Fix and then undo, the highlight kept showing the fixed mesh on top of the un-fixed one.
 - Ctrl+Z after a fix brings the issue list back as it was. Before, Check Scene, Find Pairs, the Name Pairs preview and the exports added no undo step, so one Ctrl+Z emptied their lists too.
 - The highlight has the colour of its swatch. Before, it was drawn lighter: orange came out yellow.
 - Overlapping verts and faces, T-verts and collapsed faces are found at the same size whatever the object's scale, and Fix uses the same rule. Before, verts on top of each other went unnoticed on meshes imported in centimetres (scale 0.01), and on meshes with a scale of 100 small faces counted as collapsed, so Fix could remove them.

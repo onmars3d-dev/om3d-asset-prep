@@ -175,6 +175,7 @@ class OM3D_AP_ScenePrepState(bpy.types.PropertyGroup):
         default="VISIBLE",
     )
     issues: bpy.props.CollectionProperty(type=OM3D_AP_Issue)
+    report_id: bpy.props.StringProperty()   # of the report that filled the list (report.py)
     has_run: bpy.props.BoolProperty(default=False)
     objects_checked: bpy.props.IntProperty()
     meshes_checked: bpy.props.IntProperty()
@@ -521,7 +522,6 @@ def register():
     bpy.types.Scene.om3d_bake_prep = bpy.props.PointerProperty(type=bake_ops.OM3D_AP_BakeState)
     bpy.types.Scene.om3d_export = bpy.props.PointerProperty(type=export_ops.OM3D_AP_ExportState)
     overlay.register()
-    check_report.register()
     live.register()
     if bake_ops.clear_on_load not in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.append(bake_ops.clear_on_load)
@@ -531,7 +531,7 @@ def unregister():
     if bake_ops.clear_on_load in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.remove(bake_ops.clear_on_load)
     live.unregister()
-    check_report.unregister()
+    check_report.reset()
     overlay.unregister()
     del bpy.types.Scene.om3d_export
     del bpy.types.Scene.om3d_bake_prep

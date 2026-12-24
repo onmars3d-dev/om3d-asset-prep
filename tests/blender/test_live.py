@@ -6,13 +6,13 @@ import bpy
 import helpers
 from om3d_asset_prep import live
 from om3d_asset_prep import overlay
+from om3d_asset_prep import report
 
+CLICK = ("EXEC_DEFAULT", True)      # how a panel button calls an operator, with its undo step
 NGON = ([(0, 0, 0), (1, 0, 0), (2, 1, 0), (1, 2, 0), (0, 1, 0)], [], [(0, 1, 2, 3, 4)])
 
 
-class RenamedObjects(helpers.SceneTest):
-    """Live knows an object by more than its name."""
-
+class LiveTest(helpers.SceneTest):
     def setUp(self):
         super().setUp()
         self.addCleanup(helpers.forget_live)
@@ -27,14 +27,225 @@ class RenamedObjects(helpers.SceneTest):
 
     def check(self):
         helpers.update()
-        bpy.ops.om3d.scene_prep_check()
+        bpy.ops.om3d.scene_prep_check(*CLICK)
         helpers.forget_live()
+
+    def issues(self):
+        """{issue: [object names]} as the panel lists them right now."""
+        return {i.key: i.names.split("\n") for i in bpy.context.scene.om3d_scene_prep.issues}
 
     def listed(self, key):
         """The objects under one issue, after Live had its turn."""
         helpers.update()
         live._refresh()
-        return {i.key: i.names.split("\n") for i in self.prep.issues}.get(key, [])
+        return self.issues().get(key, [])
+
+
+class CtrlZ(LiveTest):
+    """Ctrl+Z and redo bring back the list and the highlight that belong to the scene as it is
+    then, and Live carries on from there."""
+
+    def setUp(self):
+        super().setUp()
+        for i, name in enumerate(("SM_A_low", "SM_B_low", "SM_C_low")):
+            obj = self.ngon(name, (i * 3, 0, 0))
+            obj.scale = (2, 2, 2)
+            if i:       # A stays in the scene's own collection
+                self.scene.collection.objects.unlink(obj)
+                (bpy.data.collections.get("Parts") or helpers.add_collection("Parts")).objects.link(obj)
+        self.push("Objects")
+
+    def push(self, name):
+        """A change by hand is a step of its own, made before Live had its turn."""
+        helpers.update()
+        bpy.ops.ed.undo_push(message=name)
+
+    def obj(self, name):
+        return bpy.context.scene.objects[name]     # after an undo it can be another one
+
+    def undo(self):
+        bpy.ops.ed.undo()
+
+    def redo(self):
+        bpy.ops.ed.redo()
+
+    def highlighted(self, key):
+        return sorted(name for name, found in overlay.CACHE["geometry"].items() if key in found)
+
+    def waiting(self):
+        """The objects Live is about to check."""
+        return sorted(live._dirty | live._moved)
+
+    def test_the_list_and_the_highlight_of_before_a_fix(self):
+        self.check()
+        before = self.issues()
+        self.assertEqual(self.highlighted("ngons"), ["SM_A_low", "SM_B_low", "SM_C_low"])
+        self.prep.fix_triangulate = True
+        bpy.ops.om3d.scene_prep_fix(*CLICK)
+        after = self.issues()
+        self.assertEqual((after.get("ngons"), self.highlighted("ngons")), (None, []))
+        self.undo()
+        self.assertEqual((self.issues(), len(self.highlighted("ngons"))), (before, 3))
+        self.assertEqual(self.waiting(), [])       # the report is the one of this very scene
+        self.redo()
+        self.assertEqual((self.issues(), self.highlighted("ngons")), (after, []))
+        self.assertEqual(self.waiting(), [])
+
+    def test_live_goes_on(self):
+        self.check()
+        self.obj("SM_A_low").location.x += 1
+        self.push("Move")
+        self.undo()
+        self.obj("SM_B_low").data.clear_geometry()
+        self.assertEqual(self.listed("ngons"), ["SM_A_low", "SM_C_low"])
+
+    def test_only_what_changed_since_is_checked_again(self):
+        """After a step in Object Mode Blender calls every mesh changed."""
+        self.check()
+        self.obj("SM_A_low").scale = (1, 1, 1)
+        self.push("Scale")
+        self.undo()
+        self.assertEqual(self.waiting(), ["SM_A_low"])
+        self.assertEqual(self.listed("scale_unapplied"), ["SM_A_low", "SM_B_low", "SM_C_low"])
+
+    def test_a_change_that_was_not_in_the_list_yet(self):
+        """The step is made at once, the list follows a moment later: the list that comes back
+        with the step is from before the change."""
+        self.check()
+        self.obj("SM_A_low").scale = (1, 1, 1)
+        self.push("Scale")
+        self.assertEqual(self.listed("scale_unapplied"), ["SM_B_low", "SM_C_low"])
+        self.obj("SM_B_low").scale = (1, 1, 1)
+        self.push("Scale")
+        self.assertEqual(self.listed("scale_unapplied"), ["SM_C_low"])
+        self.undo()
+        self.assertEqual(self.listed("scale_unapplied"), ["SM_B_low", "SM_C_low"])
+        self.undo()
+        self.assertEqual(self.listed("scale_unapplied"), ["SM_A_low", "SM_B_low", "SM_C_low"])
+        self.redo()
+        self.assertEqual(self.listed("scale_unapplied"), ["SM_B_low", "SM_C_low"])
+
+    def test_in_edit_mode(self):
+        self.check()
+        bpy.context.view_layer.objects.active = self.obj("SM_A_low")
+        bpy.ops.object.mode_set(*CLICK, mode="EDIT")
+        bpy.ops.mesh.select_all(*CLICK, action="SELECT")
+        bpy.ops.mesh.quads_convert_to_tris(*CLICK)
+        self.assertEqual(self.listed("ngons"), ["SM_B_low", "SM_C_low"])
+        self.undo()
+        self.assertEqual(self.listed("ngons"), ["SM_A_low", "SM_B_low", "SM_C_low"])
+        self.assertEqual(self.highlighted("ngons"), ["SM_A_low", "SM_B_low", "SM_C_low"])
+        self.redo()
+        self.assertEqual(self.listed("ngons"), ["SM_B_low", "SM_C_low"])
+
+    def test_a_deleted_object_comes_back_and_goes_again(self):
+        self.check()
+        for name, rest in (("SM_A_low", ["SM_B_low", "SM_C_low"]), ("SM_B_low", ["SM_A_low", "SM_C_low"])):
+            bpy.data.objects.remove(self.obj(name))
+            self.push("Delete")
+            self.assertEqual(self.listed("ngons"), rest)
+            self.obj("SM_C_low").location.x += 1
+            self.push("Move")
+            self.undo()                                 # back to right after the delete
+            self.assertEqual(self.listed("ngons"), rest)
+            self.undo()
+            self.assertEqual(self.listed("ngons"), ["SM_A_low", "SM_B_low", "SM_C_low"])
+            self.redo()
+            self.assertEqual(self.listed("ngons"), rest)
+            self.undo()
+            self.assertEqual(self.listed("ngons"), ["SM_A_low", "SM_B_low", "SM_C_low"])
+
+    def test_every_kind_of_change(self):
+        """Taken back, done again and taken back once more. After the first Ctrl+Z the list is
+        newer than the undo steps, so Blender leaves it alone from then on."""
+        a = "SM_A_low"
+        every = [a, "SM_B_low", "SM_C_low"]
+
+        def new_slot():
+            self.obj(a).data.materials.append(None)
+
+        def triangulate():
+            bpy.context.view_layer.objects.active = self.obj(a)
+            bpy.ops.object.mode_set(mode="EDIT")
+            bpy.ops.mesh.select_all(action="SELECT")
+            bpy.ops.mesh.quads_convert_to_tris()
+            bpy.ops.object.mode_set(mode="OBJECT")
+
+        def other_mesh():
+            self.obj(a).data = bpy.data.meshes.new("empty")
+
+        for key, change, before, after in (
+                ("scale_unapplied", lambda: setattr(self.obj(a), "scale", (1, 1, 1)), every, every[1:]),
+                ("name_convention", lambda: setattr(self.obj(a), "name", "lid"), [], ["lid"]),
+                ("material_empty_slot", new_slot, [], [a]),
+                ("ngons", triangulate, every, every[1:]),
+                ("ngons", other_mesh, every, every[1:])):
+            with self.subTest(key=key, change=change.__name__):
+                self.check()
+                self.assertEqual(self.issues().get(key, []), before)
+                change()
+                self.push("Change")
+                self.assertEqual(self.listed(key), after)
+                for step, listed in ((self.undo, before), (self.redo, after)) * 2 + ((self.undo, before),):
+                    step()
+                    self.assertEqual(self.listed(key), listed)
+
+    def test_a_fix_button_in_the_list(self):
+        self.check()
+        bpy.ops.om3d.scene_prep_fix_issue(*CLICK, key="ngons")
+        self.assertEqual(self.listed("ngons"), [])
+        self.undo()
+        self.assertEqual((self.waiting(), len(self.highlighted("ngons"))), ([], 3))
+
+    def test_without_live_the_list_stays_as_it_was(self):
+        self.prep.live_update = False
+        self.check()
+        before = self.issues()
+        self.obj("SM_A_low").scale = (1, 1, 1)
+        self.push("Scale")
+        self.undo()
+        self.assertEqual((self.waiting(), self.issues(), len(self.highlighted("ngons"))), ([], before, 3))
+
+    def test_an_empty_list_has_no_highlight(self):
+        self.check()
+        bpy.ops.om3d.scene_prep_clear(*CLICK, full=True)
+        self.undo()
+        self.assertEqual(len(self.highlighted("ngons")), 3)
+        self.redo()
+        self.assertEqual((self.issues(), self.highlighted("ngons")), ({}, []))
+        self.assertIsNone(report.current(bpy.context.scene))
+
+    def test_before_the_first_check_there_is_no_report(self):
+        self.check()
+        self.undo()
+        self.assertEqual((self.issues(), self.highlighted("ngons")), ({}, []))
+        self.redo()
+        self.assertEqual(len(self.highlighted("ngons")), 3)
+
+    def test_a_copy_of_the_scene_does_not_get_its_report(self):
+        self.check()
+        first = self.scene.name
+        bpy.ops.scene.new(*CLICK, type="FULL_COPY")
+        bpy.context.scene.objects[0].location.x += 1
+        self.push("Move")
+        self.undo()
+        self.assertNotEqual(bpy.context.scene.name, first)
+        self.assertIsNone(report.current(bpy.context.scene))
+        self.assertEqual(self.highlighted("ngons"), [])
+
+    def test_no_more_reports_are_kept_than_undo_steps(self):
+        steps = bpy.context.preferences.edit.undo_steps
+        self.addCleanup(setattr, bpy.context.preferences.edit, "undo_steps", steps)
+        bpy.context.preferences.edit.undo_steps = 5
+        for _ in range(12):
+            self.check()
+        self.assertEqual(len(report._past), 5)
+        helpers.empty_scene(self)
+        self.assertEqual(len(report._past), 0)
+
+
+class RenamedObjects(LiveTest):
+    """Live knows an object by more than its name."""
 
     def test_a_new_name_is_checked_and_the_old_one_leaves_the_list(self):
         obj = helpers.cube("pCube1")

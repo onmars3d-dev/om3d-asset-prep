@@ -46,7 +46,7 @@ How the list works:
 - Errors, warnings and info items have their own icons. Hover an issue for a short explanation, or open the Legend.
 - Problem verts light up in green in the viewport (Overlapping UVs also fills its faces while its row is open). Open one issue to see only its highlight. The highlight follows local view and hidden objects.
 - Every row has buttons to select the objects or the problem parts, and a refresh icon that re-checks just that issue.
-- Live mode re-checks objects a moment after you edit, move or rename them.
+- Live mode re-checks objects a moment after you edit, move or rename them. Ctrl+Z brings the list and the highlight back as they were, and Live goes on from there.
 - Issues with a safe automatic fix show a fix button when you open them: apply rotation and scale, triangulate n-gons, remove collapsed faces, merge by distance, recalculate flipped normals, delete loose geometry, rename to convention and more.
 
 **Fix mode** applies a set of fixes in one go. Tick what you want, click Preview to see what would change, then Fix. The whole fix is one undo step. Objects never move in the world, and anything the add-on can't fix safely (shared meshes, linked data, mirrored scale unless you allow it) is skipped and listed. That includes animated objects, objects with constraints, objects with live modifiers whose shape would change (Mirror, Array, a Bevel on a scaled object) and meshes that another object uses in a modifier. Apply the modifier first, then run Fix again. Boolean cutters and Shrinkwrap targets do get their rotation and scale applied, as long as the object that uses them keeps its shape.

@@ -20,6 +20,7 @@ _dirty = set()   # objects whose mesh changed: every check runs again
 _moved = set()   # objects that only moved, got another name or are gone: no mesh checks
 _last_change = [0.0]
 _paused = [False]
+_undo = {}       # for the updates that follow a Ctrl+Z or redo, see _on_undo_redo
 
 
 @contextmanager
@@ -39,36 +40,73 @@ def _on_depsgraph(scene, depsgraph):
     if (_paused[0] or state is None or not state.has_run or not state.live_update
             or check_report.current(scene) is None):
         return
+    undo = False
+    layer = (scene.name, depsgraph.view_layer.name)
+    if _undo and layer not in _undo["seen"]:    # its first update after the undo
+        _undo["seen"].add(layer)
+        if _undo["list_came_back"]:
+            return
+        # In Object Mode Blender says of every mesh now that its geometry changed. The ones that
+        # did change have the transform flag too.
+        undo = True
     names = check_report.report_names(scene)
-    hit = False
-    meshes = set()
+    edited, moved, meshes = set(), set(), set()
     for u in depsgraph.updates:
         idb = u.id.original if u.id else None
         if isinstance(idb, bpy.types.Object):
             name = names.get(idb)
-            if name is not None and u.is_updated_geometry:
-                _dirty.add(name)
-                hit = True
+            if name is not None and u.is_updated_geometry and not undo:
+                edited.add(name)
             elif name is not None and (u.is_updated_transform or idb.name != name):
-                _moved.add(name)
-                hit = True
+                moved.add(name)
         elif isinstance(idb, bpy.types.Mesh) and u.is_updated_geometry:
-            meshes.add(idb)
+            if u.is_updated_transform or not undo:
+                meshes.add(idb)
         elif isinstance(idb, bpy.types.Scene) and u.is_updated_geometry:
             here = set(scene.objects)   # objects came or went
-            gone = {name for obj, name in names.items() if obj not in here}
-            _moved.update(gone)
-            hit = hit or bool(gone)
+            moved.update(name for obj, name in names.items() if obj not in here)
     if meshes:  # one pass over the scene, however many meshes changed
         for obj in scene.objects:
             if obj.type == "MESH" and obj.data in meshes and obj in names:
-                _dirty.add(names[obj])
-                hit = True
-    if hit:
-        _last_change[0] = time.perf_counter()
-        # ask Blender, not a flag: a file load drops pending timers without telling us
-        if not bpy.app.timers.is_registered(_refresh):
-            bpy.app.timers.register(_refresh, first_interval=DELAY)
+                edited.add(names[obj])
+    if edited or moved:
+        check_report.note_changes(scene, edited, moved)
+        _check_soon(edited, moved)
+
+
+@persistent
+def _on_undo_redo(scene, _depsgraph=None):
+    """Go on from the report that belongs to the list the scene has now. When that list came back
+    with the undo step, its report knows what to check again, so a big scene isn't checked all
+    over after Ctrl+Z on Fix. Blender leaves the list alone when it is the same in both steps,
+    and in Edit Mode. Then the update that follows tells what the undo changed."""
+    another, edited, moved = check_report.rewind(scene)
+    _dirty.clear()
+    _moved.clear()
+    if scene.om3d_scene_prep.live_update and (edited or moved):
+        _check_soon(edited, moved)
+    _undo.update(list_came_back=another, seen=set(), turns=2)
+    if not bpy.app.timers.is_registered(_undo_is_over):
+        bpy.app.timers.register(_undo_is_over, persistent=True)
+
+
+def _undo_is_over():
+    """Later updates are edits again. The first turn of Blender's main loop runs its timers
+    before it sends the update of the undo."""
+    _undo["turns"] -= 1
+    if _undo["turns"]:
+        return 0.0
+    _undo.clear()
+    return None
+
+
+def _check_soon(edited, moved):
+    _dirty.update(edited)
+    _moved.update(moved)
+    _last_change[0] = time.perf_counter()
+    # ask Blender, not a flag: a file load drops pending timers without telling us
+    if not bpy.app.timers.is_registered(_refresh):
+        bpy.app.timers.register(_refresh, first_interval=DELAY)
 
 
 def _refresh():
@@ -105,15 +143,25 @@ def _refresh():
     return None
 
 
+def _handlers():
+    on = bpy.app.handlers
+    return ((on.depsgraph_update_post, _on_depsgraph), (on.undo_post, _on_undo_redo),
+            (on.redo_post, _on_undo_redo))
+
+
 def register():
-    if _on_depsgraph not in bpy.app.handlers.depsgraph_update_post:
-        bpy.app.handlers.depsgraph_update_post.append(_on_depsgraph)
+    for handlers, function in _handlers():
+        if function not in handlers:
+            handlers.append(function)
 
 
 def unregister():
-    if _on_depsgraph in bpy.app.handlers.depsgraph_update_post:
-        bpy.app.handlers.depsgraph_update_post.remove(_on_depsgraph)
-    if bpy.app.timers.is_registered(_refresh):
-        bpy.app.timers.unregister(_refresh)
+    for handlers, function in _handlers():
+        if function in handlers:
+            handlers.remove(function)
+    for timer in (_refresh, _undo_is_over):
+        if bpy.app.timers.is_registered(timer):
+            bpy.app.timers.unregister(timer)
+    _undo.clear()
     _dirty.clear()
     _moved.clear()
