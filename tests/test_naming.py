@@ -29,6 +29,34 @@ class Token(unittest.TestCase):
         self.assertEqual(naming.token(" _ "), "")
 
 
+class Accents(unittest.TestCase):
+    """Names stay plain ASCII for the engine, and readable."""
+
+    def test_letters_lose_their_accent(self):
+        for name, plain in (("Kühlschrank", "Kuhlschrank"), ("Tür", "Tur"), ("Étagère", "Etagere"),
+                            ("Größe", "Grosse"), ("smørrebrød", "Smorrebrod"), ("Łódź", "Lodz"),
+                            ("Æbleskive", "Aebleskive"), ("kapı kolu", "KapiKolu"), ("Đèn", "Den")):
+            with self.subTest(name=name):
+                self.assertEqual(naming.token(name), plain)
+                self.assertEqual(naming.part_from_name(name + "_low.003"), plain)
+
+    def test_an_accent_stored_as_its_own_character(self):
+        self.assertEqual(naming.token("Ku\u0308hlschrank"), "Kuhlschrank")
+
+    def test_an_accent_is_part_of_the_word_next_to_a_role_word(self):
+        self.assertEqual(naming.role_from_name("Tühi"), "low")
+        self.assertEqual(naming.role_from_name("Tür_hi"), "high")
+
+    def test_tags_lose_their_accents_too(self):
+        self.assertEqual(naming.split_high("Tür_high_Zubehör"), ("Tur_high", "Zubehor"))
+        self.assertEqual(naming.tag_from_name("Tür_high_Zubehör", "Tür"), "Zubehor")
+
+    def test_other_scripts_give_nothing(self):
+        for name in ("Дверь", "ドア", "门"):
+            with self.subTest(name=name):
+                self.assertEqual(naming.part_from_name(name), "")
+
+
 class RoleFromName(unittest.TestCase):
     def test_a_high_word_anywhere_means_high(self):
         for name in ("lid handle hi", "Lid_HP", "hi_lid", "crate.highpoly"):

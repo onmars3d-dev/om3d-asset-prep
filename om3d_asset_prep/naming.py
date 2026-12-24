@@ -12,6 +12,7 @@ a name is made safe for disk (safe_name). The callers (Fix > Rename, Name Pairs,
 Batch Export) decide which objects to rename; this module decides the text.
 """
 import re
+import unicodedata
 from dataclasses import dataclass
 
 TOKEN = r"[A-Za-z0-9]+"
@@ -43,6 +44,18 @@ _NUMBER = re.compile(r"^\d+$")
 _LOD = re.compile(r"^(?P<base>.+?)[_.]LOD(?P<n>\d+)$", re.IGNORECASE)
 _UNSAFE_ON_DISK = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
+# Latin letters that Unicode doesn't split into a plain letter and an accent.
+_PLAIN = str.maketrans({
+    "ß": "ss", "ẞ": "SS", "æ": "ae", "Æ": "Ae", "œ": "oe", "Œ": "Oe", "ø": "o", "Ø": "O",
+    "ł": "l", "Ł": "L", "đ": "d", "Đ": "D", "ð": "d", "Ð": "D", "þ": "th", "Þ": "Th",
+    "ħ": "h", "Ħ": "H", "ı": "i", "ə": "e", "Ə": "E"})
+
+
+def without_accents(text):
+    """'Kühlschrank' -> 'Kuhlschrank', 'Größe' -> 'Grosse'. Letters that aren't Latin stay."""
+    text = unicodedata.normalize("NFKD", text.translate(_PLAIN))
+    return "".join(c for c in text if not unicodedata.combining(c))
+
 
 def strip_dup_suffix(name):
     return DUP_SUFFIX.sub("", name)
@@ -64,7 +77,7 @@ def is_junk_name(name, include_blender_defaults=True):
 
 
 def _words(text):
-    return [w for w in re.split(r"[^A-Za-z0-9]+", text) if w]
+    return [w for w in re.split(r"[^A-Za-z0-9]+", without_accents(text)) if w]
 
 
 def _camel(words):
@@ -78,12 +91,13 @@ def token(text):
 
 def role_from_name(name):
     """'high' when an old name carries a high-poly word (high, hi, hp, highpoly), else 'low'."""
-    return "high" if _HIGH_WORD.search(name) else "low"
+    return "high" if _HIGH_WORD.search(without_accents(name)) else "low"
 
 
 def split_high(name):
     """(name up to its last high-poly word, the words after it as a tag):
     'lid_high_bolts' -> ('lid_high', 'Bolts'). A number alone is not a tag: 'lid_high_01'."""
+    name = without_accents(name)
     ends = [m.end() for m in _HIGH_WORD.finditer(name)]
     tag = token(name[ends[-1]:]) if ends else ""
     return (name, "") if not tag or _NUMBER.match(tag) else (name[:ends[-1]], tag)

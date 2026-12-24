@@ -26,6 +26,8 @@ SM_<Asset>_<Part>_high_<Tag>     (extra highs for the same low, e.g. _high_Bolts
 
 `<Part>` is optional, so a one-piece prop can be `SM_Crate_low`. The prefix, separator and suffixes can be changed in the add-on preferences. Unreal collision meshes (`UCX_`, `UBX_`, `USP_`, `UCP_`) follow Unreal's own rule and are left alone.
 
+The rename tools only write plain letters and numbers, which every engine accepts. Accents come off: `Kühlschrank` becomes `Kuhlschrank`, `Größe` becomes `Grosse`. A name in another script, like `Дверь`, becomes a part number (Part01, Part02...).
+
 ## Scene Prep
 
 Finds the problems that usually turn up in imported or inherited scenes and lists them in the panel. Pick a scope (Selected, Visible or All) and click Check Scene. Nothing changes in Check mode.
