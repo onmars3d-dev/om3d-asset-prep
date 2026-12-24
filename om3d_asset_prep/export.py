@@ -334,9 +334,12 @@ def _mesh_copy(obj, depsgraph, offset, triangulate=False):
         bm.to_mesh(me)
         bm.free()
     custom_normals.put_back(me)
-    if not me.materials and obj.material_slots:
-        for slot in obj.material_slots:
-            me.materials.append(slot.material)
+    bare = not me.materials
+    for i, slot in enumerate(obj.material_slots):
+        if slot.link == "OBJECT" or bare:   # the object's own material wins over the mesh's
+            while len(me.materials) <= i:
+                me.materials.append(None)
+            me.materials[i] = slot.material
     return me
 
 

@@ -87,3 +87,39 @@ class LinkedObjects(helpers.SceneTest):
         self.assertEqual(self.files(), ["Lib/SM_Lib_low.fbx"])
         self.assertIsNotNone(self.scene.objects.get("SM_Lib_low"))
         self.assertEqual(list(helpers.import_fbx(self.path("Lib/SM_Lib_low.fbx"))), ["SM_Lib_low"])
+
+
+class ObjectMaterials(helpers.SceneTest):
+    """Material slots set to Object instead of Data."""
+
+    def slots(self, rel):
+        return {name: [s.material and s.material.name for s in obj.material_slots]
+                for name, obj in helpers.import_fbx(self.path(rel)).items()}
+
+    def test_instances_keep_their_own_material(self):
+        base, red, blue = (bpy.data.materials.new(n) for n in ("Base", "Red", "Blue"))
+        left = helpers.cube("SM_Car_DoorL_low")
+        left.data.materials.append(base)
+        right = helpers.add_object("SM_Car_DoorR_low", left.data)
+        for obj, mat in ((left, red), (right, blue)):
+            obj.material_slots[0].link = "OBJECT"
+            obj.material_slots[0].material = mat
+        self.export("UNREAL")
+        for mat in (base, red, blue):   # so the imported ones get the plain names
+            mat.name = "Old" + mat.name
+        self.assertEqual(self.slots("Car/SM_Car.fbx"),
+                         {"SM_Car_DoorL": ["Red"], "SM_Car_DoorR": ["Blue"]})
+
+    def test_only_the_slot_set_to_object_changes(self):
+        mats = [bpy.data.materials.new(n) for n in ("One", "Two", "Three")]
+        obj = helpers.cube("SM_Car_low")
+        obj.data.materials.append(mats[0])
+        obj.data.materials.append(mats[1])
+        for p in obj.data.polygons:
+            p.material_index = p.index % 2
+        obj.material_slots[1].link = "OBJECT"
+        obj.material_slots[1].material = mats[2]
+        self.export("UNREAL")
+        for mat in mats:
+            mat.name = "Old" + mat.name
+        self.assertEqual(self.slots("Car/SM_Car.fbx"), {"SM_Car": ["One", "Three"]})
