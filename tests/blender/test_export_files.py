@@ -131,6 +131,81 @@ class ExplodedPairs(helpers.SceneTest):
             self.assertFalse(self.warned(preset), preset)
 
 
+class NotAMesh(helpers.SceneTest):
+    """Curves, text and the like can't go into the FBX as they are."""
+
+    def curve(self, name, bevel, **kw):
+        data = bpy.data.curves.new(name, "CURVE")
+        data.dimensions, data.bevel_depth = "3D", bevel
+        spline = data.splines.new("POLY")
+        spline.points.add(1)
+        spline.points[1].co = (0, 0, 3, 1)
+        return helpers.add_object(name, data, **kw)
+
+    def skipped(self, lines):
+        return sorted(line for line in lines if line.startswith("SKIP "))
+
+    def test_curves_text_metaballs_and_instances_are_listed(self):
+        helpers.cube("SM_Lamp_low")
+        self.curve("SM_Lamp_Cable_low", bevel=0.1)
+        logo = bpy.data.curves.new("Logo", "FONT")
+        logo.body = "OM3D"
+        helpers.add_object("Logo", logo)
+        for name in ("Glue", "Glue.001"):   # one shape for Blender, held by the first
+            glue = bpy.data.metaballs.new(name)
+            glue.elements.new()
+            helpers.add_object(name, glue)
+        bulbs = bpy.data.collections.new("Bulbs")
+        helpers.cube("Bulb", col=bulbs)
+        bulb = helpers.add_object("SM_Lamp_Bulb_low", None)
+        bulb.instance_type, bulb.instance_collection = "COLLECTION", bulbs
+        for dry_run in (True, False):
+            with self.subTest(dry_run=dry_run):
+                lines = self.export(dry_run=dry_run)
+                self.assertEqual(self.skipped(lines), [
+                    "SKIP Glue: metaball, not a mesh: convert it to a mesh first",
+                    "SKIP Logo: text, not a mesh: convert it to a mesh first",
+                    "SKIP SM_Lamp_Bulb_low: collection instance: use Make Instances Real first",
+                    "SKIP SM_Lamp_Cable_low: curve, not a mesh: convert it to a mesh first"])
+        self.assertEqual(self.files(), ["Lamp/SM_Lamp.fbx"])
+
+    def test_a_curve_that_only_carries_instances_is_listed(self):
+        helpers.cube("SM_Lamp_low")
+        chain = self.curve("SM_Lamp_Chain_low", bevel=0)
+        links = bpy.data.node_groups.new("Links", "GeometryNodeTree")
+        for in_out in ("INPUT", "OUTPUT"):
+            links.interface.new_socket("Geometry", in_out=in_out, socket_type="NodeSocketGeometry")
+        node = links.nodes.new("GeometryNodeGeometryToInstance")
+        links.links.new(links.nodes.new("NodeGroupInput").outputs[0], node.inputs[0])
+        links.links.new(node.outputs[0], links.nodes.new("NodeGroupOutput").inputs[0])
+        chain.modifiers.new("Links", "NODES").node_group = links
+        self.assertEqual(self.skipped(self.export(dry_run=True)), [
+            "SKIP SM_Lamp_Chain_low: curve, not a mesh: convert it to a mesh first"])
+
+    def test_a_curve_that_is_turned_off_is_listed_too(self):
+        helpers.cube("SM_Lamp_low")
+        self.curve("SM_Lamp_Cable_low", bevel=0.1).hide_viewport = True
+        self.assertEqual(self.skipped(self.export(dry_run=True)), [
+            "SKIP SM_Lamp_Cable_low: curve, not a mesh: convert it to a mesh first"])
+
+    def test_a_high_is_only_listed_when_highs_are_exported(self):
+        helpers.cube("SM_Lamp_low")
+        self.curve("SM_Lamp_Cable_high", bevel=0.1)
+        for preset, listed in (("UNREAL", 0), ("MARMOSET", 1)):
+            with self.subTest(preset=preset):
+                self.assertEqual(len(self.skipped(self.export(preset, dry_run=True))), listed)
+
+    def test_objects_without_a_surface_are_not_listed(self):
+        helpers.cube("SM_Lamp_low")
+        self.curve("Path for an array", bevel=0)
+        helpers.add_object("Group", None)
+        helpers.add_object("Camera", bpy.data.cameras.new("Camera"))
+        helpers.add_object("Sun", bpy.data.lights.new("Sun", "SUN"))
+        helpers.add_object("Rig", bpy.data.armatures.new("Rig"))
+        helpers.add_object("Lattice", bpy.data.lattices.new("Lattice"))
+        self.assertEqual(self.skipped(self.export(dry_run=True)), [])
+
+
 class TurnedOffObjects(helpers.SceneTest):
     """Blender doesn't evaluate objects that are disabled in viewports or in an excluded
     collection, so their modifiers can't be exported."""

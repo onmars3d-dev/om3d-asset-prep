@@ -124,6 +124,20 @@ def _turned_off(obj, depsgraph, lost):
     return needs and not obj.evaluated_get(depsgraph).is_evaluated
 
 
+NOT_A_MESH = {"CURVE": "curve", "SURFACE": "surface", "FONT": "text", "META": "metaball"}
+
+
+def _not_a_mesh(obj, depsgraph):
+    """Why an object that shows a surface but isn't a mesh is left out. None for the rest:
+    cameras, empties, or a curve that is only a path for a modifier."""
+    if obj.type in NOT_A_MESH and (any(m.type == "NODES" for m in obj.modifiers)
+                                   or tri_count(obj, depsgraph)):
+        return f"{NOT_A_MESH[obj.type]}, not a mesh: convert it to a mesh first"
+    if obj.type == "EMPTY" and obj.instance_type == "COLLECTION" and obj.instance_collection:
+        return "collection instance: use Make Instances Real first"
+    return None
+
+
 def plan(context, objects, conv, s, scene_report=None):
     """Work out every file to write. Nothing is touched."""
     p = Plan()
@@ -140,13 +154,17 @@ def plan(context, objects, conv, s, scene_report=None):
         return groups.setdefault(asset, {"low": [], "high": [], "col": []})
 
     for obj in objects:
+        info, lod, _base = _parse(conv, obj.name)
+        role = info["role"] if info and info["role"] else "low"
         if obj.type != "MESH":
+            why = _not_a_mesh(obj, dg) if role == "low" or s.include_high else None
+            if why:
+                p.skipped.append((obj.name, why))
             continue
         if naming.is_collision_name(obj.name):
             if s.collision:
                 collision.append(obj)
             continue
-        info, lod, _base = _parse(conv, obj.name)
         if obj in own:
             asset = own[obj][0].name
         elif s.group_by == "COLLECTION" and obj in loose:
@@ -157,7 +175,6 @@ def plan(context, objects, conv, s, scene_report=None):
             continue
         else:   # by name, also for an object that is only in a bake group
             asset = info["asset"]
-        role = info["role"] if info and info["role"] else "low"
         if lod and not s.lods:
             p.skipped.append((obj.name, f"LOD{lod} (LODs off in this preset)"))
             continue
