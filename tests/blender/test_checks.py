@@ -1,9 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Scene Prep, Check Scene: what is listed and what isn't."""
+import math
+import time
 import unittest.mock
 
 import bmesh
 import bpy
+from mathutils import Matrix
 
 import helpers
 from om3d_asset_prep import report
@@ -175,6 +178,71 @@ class OneToleranceForEveryScale(CheckTest):
         self.assertEqual(len(me.polygons), 2)
 
 
+class OverlappingFaces(CheckTest):
+    """Faces in the same plane, one on top of the other."""
+
+    def listed(self, *plates):
+        """How many faces are listed for a mesh of these grids. Each is a dict: cuts, size, the
+        matrix that puts it in place, and flip for a grid that faces the other way."""
+        def build(bm):
+            for plate in plates:
+                old = set(bm.faces)
+                bmesh.ops.create_grid(bm, x_segments=plate.get("cuts", 1), y_segments=plate.get("cuts", 1),
+                                      size=plate.get("size", 1), matrix=plate.get("at", Matrix()))
+                if plate.get("flip"):
+                    bmesh.ops.reverse_faces(bm, faces=[f for f in bm.faces if f not in old])
+        obj = helpers.bm_object("SM_Floor_low", build)
+        self.check()
+        bpy.data.objects.remove(obj)
+        return sum(issue.count for issue in self.prep.issues if issue.key == "overlapping_faces")
+
+    def test_a_floor_that_was_duplicated_in_place(self):
+        """The usual mistake. All its faces are in one plane."""
+        start = time.perf_counter()
+        self.assertEqual(self.listed({"cuts": 40}, {"cuts": 40}), 3200)
+        self.assertLess(time.perf_counter() - start, 3.0)
+
+    def test_the_overlap_tolerance_counts_at_any_height(self):
+        for step in range(12):
+            height = 0.5 + step * 0.000013
+            for gap, count in ((0.00006, 2), (0.0003, 0)):
+                at = [Matrix.Translation((0, 0, z)) for z in (height, height + gap)]
+                self.assertEqual(self.listed({"at": at[0]}, {"at": at[1]}), count, (height, gap))
+
+    def test_an_overlap_tolerance_of_0(self):
+        prefs = helpers.prefs()
+        self.addCleanup(setattr, prefs, "overlap_tolerance", prefs.overlap_tolerance)
+        prefs.overlap_tolerance = 0.0
+        self.assertEqual(self.listed({"cuts": 3}, {"cuts": 3}), 18)
+
+    def test_on_a_slope_and_cut_in_another_way(self):
+        for degrees in (0, 30, 45, 90, 135):
+            for axis in "XYZ":
+                slope = Matrix.Translation((3, 2, 1)) @ Matrix.Rotation(math.radians(degrees), 4, axis)
+                self.assertEqual(self.listed({"cuts": 7, "at": slope}, {"cuts": 3, "at": slope}), 58, (degrees, axis))
+
+    def test_layers_that_are_further_apart(self):
+        """Roof tiles: all tilted the same way, each a little above the last."""
+        tiles = [{"at": Matrix.Translation((0, x * 0.5, 0)) @ Matrix.Rotation(math.radians(5), 4, "X")} for x in range(30)]
+        self.assertEqual(self.listed(*tiles), 0)
+
+    def test_parts_that_touch_back_to_back(self):
+        self.assertEqual(self.listed({"cuts": 4}, {"cuts": 4, "flip": True}), 0)
+
+    def test_a_face_folded_back_over_its_neighbour(self):
+        def build(bm):
+            a, b, c, d, e, f = (bm.verts.new(co) for co in (
+                (0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0.4, 0, 0), (0.4, 1, 0)))
+            bm.faces.new((a, b, c, d))
+            bm.faces.new((b, e, f, c))
+        helpers.bm_object("SM_Fold_low", build)
+        self.assertEqual(self.check().get("overlapping_faces"), ["SM_Fold_low"])
+
+    def test_a_graze_does_not_count(self):
+        for shift, count in ((1.999, 0), (1.9, 2)):
+            self.assertEqual(self.listed({}, {"at": Matrix.Translation((shift, 0, 0))}), count)
+
+
 class TVerts(CheckTest):
     """A vert in the middle of a side of a face: of its own face, or of one next to it that
     isn't connected there."""
@@ -229,6 +297,12 @@ class VertsWithoutAPlace(CheckTest):
                 obj.data.vertices[i].co.x = value
                 self.assertEqual(self.check()["scale_nonuniform"], ["SM_Crate_low"])
                 bpy.data.objects.remove(obj)
+
+    def test_a_mesh_that_was_scaled_to_nothing(self):
+        obj = helpers.bm_object("SM_Broken_low", self.grid)
+        for v in obj.data.vertices:
+            v.co = (0, 0, 0)
+        self.assertEqual(self.check()["zero_area"], ["SM_Broken_low"])
 
 
 class HardEdgesInEditMode(CheckTest):

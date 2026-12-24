@@ -193,11 +193,12 @@ PAIRS = 50000     # compared at once
 NO_AREA = 1e-14
 
 
-def _overlapping(tris, eps):
+def _overlapping(tris, eps, counts=None):
     """Indices of 2D triangles that overlap at least one other triangle by more than eps.
-    A triangle without an area, or with a corner that is no number, overlaps nothing."""
+    A triangle without an area, or with a corner that is no number, overlaps nothing.
+    counts, if given, is asked whether an overlap of two of them counts, by their indices."""
     if len(tris) <= FEW:
-        return _overlapping_few(tris, eps)
+        return _overlapping_few(tris, eps, counts)
     pts = np.asarray(tris, dtype=np.float64).reshape(-1, 3, 2)
     side = np.roll(pts, -1, axis=1) - pts
     length = np.hypot(side[..., 0], side[..., 1])
@@ -222,7 +223,12 @@ def _overlapping(tris, eps):
             both = ((own_hi[a] > along.min(axis=2) + eps)
                     & (along.max(axis=2) > own_lo[a] + eps)).all(axis=1)
             a, b = b[both], a[both]
-        hit[a] = hit[b] = True
+        if counts is None:
+            hit[a] = hit[b] = True
+            return
+        for i, j in zip(a.tolist(), b.tolist()):
+            if not (hit[i] and hit[j]) and counts(keep[i], keep[j]):
+                hit[i] = hit[j] = True
 
     # Put every triangle in the cells of a grid it touches, so only cell mates are compared.
     cell = max(2.0 * (hi - lo).max(axis=1).mean(), 1e-9)
@@ -262,12 +268,13 @@ def _overlapping(tris, eps):
     return set(keep[hit].tolist())
 
 
-def _overlapping_few(tris, eps):
+def _overlapping_few(tris, eps, counts):
     fine = [(i, t) for i, t in enumerate(tris) if NO_AREA < abs(_signed_area_2d(t)) < math.inf]
     out = set()
     for x, (i, a) in enumerate(fine):       # x: how many come before it
         for j, b in fine[:x]:
-            if (i not in out or j not in out) and _tri_overlap(a, b, eps):
+            if ((i not in out or j not in out) and _tri_overlap(a, b, eps)
+                    and (counts is None or counts(i, j))):
                 out.update((i, j))
     return out
 
@@ -373,54 +380,64 @@ def _clip_area(a, b):
 
 
 def overlapping_faces(bm, tol=1e-4, min_share=0.01):
-    """Faces stacked on top of each other in the same plane.
+    """Faces stacked on top of each other in the same plane, no further apart than tol.
 
     Counts two faces facing the same way (they z-fight), or a face folded back over a
     neighbour it shares a vert with. Two separate surfaces pressed back to back (a bolt
     head sitting on a plate) face opposite ways, can't z-fight, and aren't counted.
     Overlaps under min_share of the smaller triangle are grazes and don't count either.
     """
-    q = 200.0
-    buckets = {}
-    for lt in _loop_tris(bm):
-        a, b, c = (l.vert.co for l in lt)
-        n = (b - a).cross(c - a)
-        if not 1e-12 <= n.length < math.inf:
-            continue
-        n.normalize()
-        raw = n.copy()
-        for comp in n:
-            if abs(comp) > 1e-6:
-                if comp < 0:
-                    n.negate()
-                break
-        d = n.dot(a)
-        key = (round(n.x * q), round(n.y * q), round(n.z * q), round(d / tol))
-        buckets.setdefault(key, []).append((lt, n, raw))
-    hit = {}
-    for items in buckets.values():
-        if len(items) < 2:
-            continue
-        n = items[0][1]
-        ax = max(range(3), key=lambda i: abs(n[i]))
-        k0, k1 = [i for i in range(3) if i != ax]
-        tris = [tuple((l.vert.co[k0], l.vert.co[k1]) for l in lt) for lt, _n, _r in items]
-        cand = sorted(_overlapping(tris, tol * 0.1))
-        for x, i in enumerate(cand):
-            for j in cand[x + 1:]:
-                fi, fj = items[i][0][0].face, items[j][0][0].face
-                if fi == fj or (fi in hit and fj in hit):
-                    continue
-                if items[i][2].dot(items[j][2]) < 0 and not (set(fi.verts) & set(fj.verts)):
-                    continue  # back to back: separate surfaces touching
-                if not _tri_overlap(tris[i], tris[j], tol * 0.1):
-                    continue
-                small = min(abs(_signed_area_2d(tris[i])), abs(_signed_area_2d(tris[j])))
-                if _clip_area(tris[i], tris[j]) < small * min_share:
-                    continue
-                hit[fi] = None
-                hit[fj] = None
-    return {"faces": list(hit)}
+    bm.verts.index_update()
+    bm.faces.index_update()
+    tris = _loop_tris(bm)
+    if len(tris) < 2:
+        return {}
+    co = np.array([v.co[:] for v in bm.verts])
+    pts = co[np.array([l.vert.index for lt in tris for l in lt]).reshape(-1, 3)]
+    face = np.array([lt[0].face.index for lt in tris])
+    with np.errstate(invalid="ignore", over="ignore"):      # verts whose coordinates are no numbers
+        normal = np.cross(pts[:, 1] - pts[:, 0], pts[:, 2] - pts[:, 0])
+        area = 0.5 * np.linalg.norm(normal, axis=1)
+        good = np.flatnonzero((area > 5e-13) & (area < np.inf))
+    if len(good) < 2:
+        return {}
+    pts, face, area = pts[good], face[good], area[good]
+    normal = normal[good] / (2.0 * area[:, None])
+
+    # One plane has one direction, whichever way its faces look: its first number that isn't about 0 is positive.
+    first = np.argmax(np.abs(normal) > 0.01, axis=1)
+    looks = np.sign(normal[np.arange(len(normal)), first])
+    along = normal * looks[:, None]
+    height = np.einsum("ij,ij->i", along, pts[:, 0])
+    way = np.round(along * 200.0).astype(np.int64)
+    order = np.lexsort((height, way[:, 2], way[:, 1], way[:, 0]))
+    apart = (np.diff(way[order], axis=0) != 0).any(axis=1) | (np.diff(height[order]) > tol)
+    start = np.concatenate(([0], np.flatnonzero(apart) + 1))
+    end = np.append(start[1:], len(order))
+    several = np.minimum.reduceat(face[order], start) != np.maximum.reduceat(face[order], start)
+
+    bm.faces.ensure_lookup_table()
+    hit = set()
+    for s, e in zip(start[several].tolist(), end[several].tolist()):
+        plane = order[s:e]
+        across = [(1, 2), (0, 2), (0, 1)][np.argmax(np.abs(along[plane[0]]))]
+        corners, up, side = pts[plane].tolist(), normal[plane].tolist(), looks[plane].tolist()
+        size, faces = area[plane].tolist(), [bm.faces[i] for i in face[plane].tolist()]
+        flat = [[(c[across[0]], c[across[1]]) for c in tri] for tri in corners]
+
+        def counts(i, j):
+            f, g = faces[i], faces[j]
+            if f == g or side[i] != side[j] and not set(f.verts) & set(g.verts):
+                return False        # back to back: separate surfaces touching
+            large, small = (j, i) if size[i] < size[j] else (i, j)
+            (x, y, z), (a, b, c) = corners[large][0], up[large]
+            if any(abs((p[0] - x) * a + (p[1] - y) * b + (p[2] - z) * c) > tol for p in corners[small]):
+                return False        # one above the other
+            least = min(abs(_signed_area_2d(flat[i])), abs(_signed_area_2d(flat[j])))
+            return _clip_area(flat[i], flat[j]) >= least * min_share
+
+        hit.update(faces[i] for i in _overlapping(flat, tol * 0.1, counts))
+    return {"faces": sorted(hit, key=lambda f: f.index)}
 
 
 SAME_PLACE = 0.1   # share of the tolerance: verts this close are in one place, edge or not

@@ -48,6 +48,8 @@
 - Live no longer reads meshes over 50,000 faces after every edit. With a dense high in the scene, each sculpt stroke froze Blender for seconds. Scale, rotation, names and materials are still followed; the mesh issues stay as they were, and a line in the panel tells you to run Check Scene again.
 - Check Scene shows a percentage at the mouse pointer while it works.
 - Overlapping UVs lists every face that lies under a very large one. Before, only the first of them was listed. The check is also three times as fast on dense meshes.
+- Overlapping faces no longer freezes Blender on a flat mesh that was duplicated in place. A floor of 3,600 faces took almost two minutes, now it takes a fraction of a second.
+- Overlapping faces finds every pair within the Overlap Tolerance. Before, two faces that lay a little apart were found or missed depending on their position. A tolerance of 0 no longer stops Check Scene with a Python error.
 - T-verts finds the verts along a side that is much longer than the others. Before, a big wall next to a strip cut into 100 pieces showed none of the 99 T-verts between them.
 - Check Scene takes about half the time on dense scenes: 7 seconds instead of 15 for a full character.
 - Check Scene no longer stops with a Python error on a mesh with broken coordinates (values that are no numbers).
