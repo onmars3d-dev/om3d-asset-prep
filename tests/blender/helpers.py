@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Scenes and measurements shared by the Blender tests. Every test starts from an empty file."""
+import math
 import os
 import shutil
 import tempfile
@@ -7,7 +8,7 @@ import unittest
 
 import bmesh
 import bpy
-from mathutils import Vector
+from mathutils import Vector, kdtree
 
 from om3d_asset_prep import export
 from om3d_asset_prep import export_ops
@@ -128,3 +129,63 @@ class SceneTest(unittest.TestCase):
 
     def path(self, rel):
         return os.path.join(self.folder, rel)
+
+
+# --------------------------------------------------------------------------
+# Corner normals
+# --------------------------------------------------------------------------
+
+def rounded_box(name, **kw):
+    """Beveled box, smooth shaded: its shading depends on custom or weighted normals."""
+    def build(bm):
+        bmesh.ops.create_cube(bm, size=1)
+        bmesh.ops.scale(bm, vec=(2, 1, 0.6), verts=bm.verts)
+        bmesh.ops.bevel(bm, geom=bm.edges[:] + bm.verts[:], offset=0.08, segments=2,
+                        profile=0.5, affect="EDGES")
+    obj = bm_object(name, build, **kw)
+    obj.data.shade_smooth()
+    return obj
+
+
+def add_weighted_normals(obj):
+    obj.modifiers.new("WeightedNormal", "WEIGHTED_NORMAL").keep_sharp = True
+
+
+def store_weighted_normals(obj):
+    """Weighted normals as custom normals on the mesh itself, like an imported FBX has."""
+    add_weighted_normals(obj)
+    update()
+    ev = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    normals = [tuple(n.vector) for n in ev.to_mesh().corner_normals]
+    ev.to_mesh_clear()
+    obj.modifiers.clear()
+    obj.data.normals_split_custom_set(normals)
+
+
+def corners(obj):
+    """[(position, uv, normal)] in world space, one per face corner, modifiers applied."""
+    update()
+    ev = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    me = ev.to_mesh()
+    mw = obj.matrix_world
+    turn = mw.to_3x3().inverted().transposed()
+    uv = me.uv_layers[0].uv
+    out = [(mw @ me.vertices[loop.vertex_index].co, uv[i].vector.copy(),
+            (turn @ me.corner_normals[i].vector).normalized())
+           for i, loop in enumerate(me.loops)]
+    ev.to_mesh_clear()
+    return out
+
+
+def normal_error(before, after):
+    """Largest angle in degrees between matching corners (same position and UV)."""
+    tree = kdtree.KDTree(len(after))
+    for i, (co, uv, _n) in enumerate(after):
+        tree.insert(co + Vector((uv.x, uv.y, 0)) * 0.01, i)
+    tree.balance()
+    worst = 0.0
+    for co, uv, n in before:
+        _co, i, dist = tree.find(co + Vector((uv.x, uv.y, 0)) * 0.01)
+        assert dist < 1e-3, "a corner is missing after the export"
+        worst = max(worst, math.degrees(n.angle(after[i][2], math.pi)))
+    return worst

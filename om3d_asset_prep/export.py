@@ -15,6 +15,7 @@ import bpy
 from mathutils import Matrix, Vector
 
 from . import bake
+from . import custom_normals
 from . import naming
 
 TMP_SUFFIX = "__om3d_export_tmp"
@@ -279,14 +280,23 @@ def scene_warnings(report, objects):
 # Writing
 # --------------------------------------------------------------------------
 
-def _mesh_copy(obj, depsgraph, offset):
-    """New mesh datablock: evaluated mesh with world transform baked, moved by -offset."""
+def _mesh_copy(obj, depsgraph, offset, triangulate=False):
+    """New mesh datablock: evaluated mesh with world transform baked, moved by -offset.
+    Triangulates here because the FBX exporter's own option bends custom normals."""
     ev = obj.evaluated_get(depsgraph)
     me = bpy.data.meshes.new_from_object(ev, preserve_all_data_layers=True, depsgraph=depsgraph)
     m = Matrix.Translation(-offset) @ obj.matrix_world
+    custom_normals.hold(me, m)
     me.transform(m)
     if m.determinant() < 0:
         me.flip_normals()
+    if triangulate:
+        bm = bmesh.new()
+        bm.from_mesh(me)
+        bmesh.ops.triangulate(bm, faces=bm.faces)
+        bm.to_mesh(me)
+        bm.free()
+    custom_normals.put_back(me)
     if not me.materials and obj.material_slots:
         for slot in obj.material_slots:
             me.materials.append(slot.material)
@@ -320,7 +330,7 @@ def _fbx_kwargs(s, path):
     return dict(
         filepath=path, use_selection=True, use_visible=False, use_active_collection=False,
         object_types={"MESH"}, use_mesh_modifiers=False, mesh_smooth_type=s.smoothing,
-        use_triangles=s.triangulate, use_tspace=False, use_custom_props=False,
+        use_triangles=False, use_tspace=False, use_custom_props=False,
         add_leaf_bones=False, bake_anim=False, axis_forward=s.axis_forward, axis_up=s.axis_up,
         global_scale=s.global_scale, apply_unit_scale=s.apply_unit_scale,
         apply_scale_options="FBX_SCALE_NONE", path_mode="AUTO", batch_mode="OFF")
@@ -378,7 +388,7 @@ def _write(context, dg, tmp_col, job, f, s):
                 renamed.append((other, name))
                 other.name = name + TMP_SUFFIX
         for name, objs in wanted:
-            meshes = [_mesh_copy(o, dg, job.pivot) for o in objs]
+            meshes = [_mesh_copy(o, dg, job.pivot, s.triangulate) for o in objs]
             if len(meshes) > 1:
                 me = _join(meshes, name)
                 for m in meshes:

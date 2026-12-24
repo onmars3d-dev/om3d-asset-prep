@@ -17,6 +17,7 @@ import bmesh
 import bpy
 from mathutils import Matrix, Vector
 
+from . import custom_normals
 from . import mesh_checks
 from . import naming
 
@@ -353,9 +354,11 @@ def _fix_transforms(meshes, opt, rep):
         if rep.dry_run:
             continue
         new_world = obj.matrix_world @ applied.inverted()
+        custom_normals.hold(obj.data, applied)
         obj.data.transform(applied, shape_keys=True)
         if negative:
             obj.data.flip_normals()
+        custom_normals.put_back(obj.data)
         _set_world_keep_children(obj, new_world)
 
 
