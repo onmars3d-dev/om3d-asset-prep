@@ -115,6 +115,9 @@ OFF_BY_DEFAULT = {"open_edges"}
 HEAVY = {"uv_overlap", "overlapping_faces"}
 LIVE_HEAVY_LIMIT = 5000
 
+# Not for Unreal collision meshes: they are never textured or baked.
+UV_CHECKS = {"uv_missing", "uv_multiple", "uv_overlap", "uv_flipped", "hard_no_seam"}
+
 CHECKS = list(BUILTIN)
 CHECK_INFO = {c[0]: {"label": c[1], "severity": c[2], "level": c[3]} for c in CHECKS}
 
@@ -408,9 +411,13 @@ def check_objects(objects, opt=None, geometry_out=None):
     mesh_cache = {}
     skipped = {}
     need_mesh = any(opt.on(k) for k in ELEMENT_CHECKS)
+    enabled = frozenset(CHECK_INFO if opt.enabled is None else opt.enabled)
+    collision_opt = replace(opt, enabled=enabled - UV_CHECKS)
 
     for obj in meshes:
         name = obj.name
+        collision = naming.is_collision_name(name)
+        own = collision_opt if collision else opt
 
         issue = _scale_issue(obj)
         if issue:
@@ -419,9 +426,9 @@ def check_objects(objects, opt=None, geometry_out=None):
             add("rotation_unapplied", name)
 
         n_uv = len(obj.data.uv_layers)
-        if n_uv == 0:
+        if n_uv == 0 and not collision:
             add("uv_missing", name)
-        elif n_uv > 1:
+        elif n_uv > 1 and not collision:
             add("uv_multiple", name, n_uv)
 
         # SM_Crate_low_LOD1 is how Batch Export wants an LOD named
@@ -430,7 +437,7 @@ def check_objects(objects, opt=None, geometry_out=None):
             add("name_duplicate", name)
         if naming.is_junk_name(name, opt.blender_defaults_are_junk):
             add("name_junk", name)
-        elif not naming.is_collision_name(base) and not conv.matches(base):
+        elif not collision and not conv.matches(base):
             add("name_convention", name)
         if obj.data.name != name and obj.data.users == 1:
             add("name_data_mismatch", name)
@@ -450,18 +457,19 @@ def check_objects(objects, opt=None, geometry_out=None):
         if not need_mesh:
             continue
         if opt.skip_mesh:
-            skipped[name] = sorted(k for k in ELEMENT_CHECKS if opt.on(k))
+            skipped[name] = sorted(k for k in ELEMENT_CHECKS if own.on(k))
             continue
         me = obj.data
-        if me.name not in mesh_cache:
+        cached = (me.name, collision)
+        if cached not in mesh_cache:
             bm, owned = read_bmesh(obj)
             try:
-                mesh_cache[me.name] = check_mesh(bm, mesh_options(obj, opt),
-                                                 geometry_out is not None)
+                mesh_cache[cached] = check_mesh(bm, mesh_options(obj, own),
+                                                geometry_out is not None)
             finally:
                 if owned:
                     bm.free()
-        counts, geom, skip = mesh_cache[me.name]
+        counts, geom, skip = mesh_cache[cached]
         if skip:
             skipped[name] = sorted(skip)
         for key, n in counts.items():
