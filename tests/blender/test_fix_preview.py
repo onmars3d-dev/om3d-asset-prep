@@ -106,11 +106,13 @@ class GroupEmpties(PreviewTest):
         body = helpers.cube("SM_Body_low")
         body.scale = (2, 2, 2)
         empty = self.parent(self.empty("On a vertex"), body)
-        empty.parent_type = "VERTEX"
-        self.parent(helpers.cube("SM_Knob_low"), empty)
+        empty.parent_type = "VERTEX"   # passes on its place, not the scale
+        knob = self.parent(helpers.cube("SM_Knob_low"), empty)
         self.check(["Hierarchy: removed empty On a vertex, kept its 1 child(ren) in place",
-                    "Transforms: SM_Body_low: applied scale", "Transforms: SM_Knob_low: applied scale"],
+                    "Transforms: SM_Body_low: applied scale"],
                    fix_empty_parents=True, fix_transforms=True)
+        helpers.update()
+        self.assertAlmostEqual(knob.matrix_world.to_scale().x, 1, places=5)
 
 
 class Names(PreviewTest):

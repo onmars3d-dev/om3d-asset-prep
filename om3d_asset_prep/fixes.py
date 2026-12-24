@@ -323,6 +323,12 @@ def _skewed(matrix):
     return any(abs(back[i][j] - m[i][j]) > size * 1e-4 for i in range(3) for j in range(3))
 
 
+def _only_moves(matrix):
+    """True for a matrix without rotation and scale."""
+    m = matrix.to_3x3()
+    return all(abs(m[i][j] - (i == j)) < 1e-4 for i in range(3) for j in range(3))
+
+
 class _Layout:
     """Parents and transforms after the steps so far. Fix changes the scene and reads it back.
     A Preview must leave the scene alone, so what each step would have done is noted here, and
@@ -384,8 +390,9 @@ class _Layout:
         else:
             bpy.data.objects.remove(obj, do_unlink=True)
 
-    def set_world(self, obj, new_world):
-        """Give obj a new world matrix without moving any of its children."""
+    def set_world(self, obj, new_world, applied=False):
+        """Give obj a new world matrix without moving any of its children. applied: what it had
+        before is in its mesh now."""
         parent, inverse, basis, old_world = self._values(obj)
         kids = [(c, *self._values(c)[1:]) for c in self.children(obj)]
         undo = new_world.inverted_safe()
@@ -395,7 +402,23 @@ class _Layout:
             obj.matrix_world = new_world
         for c, inverse, basis, world in kids:
             new_basis = (new_world @ inverse).inverted_safe() @ world
-            if c.parent_type in {"OBJECT", "ARMATURE"} and (c.constraints or _skewed(new_basis)):
+            free = c.parent_type in {"OBJECT", "ARMATURE"}
+            if applied and free and inverse != Matrix() and not c.constraints and not _skewed(world):
+                # Parented with Ctrl+P: the parent inverse makes up for the rotation and scale obj had
+                # then. c gets a new one, as from Blender's own Apply. With the old one, a clean child
+                # of a mesh with scale 0.01 would really have a scale of 100 from now on.
+                frame = old_world @ inverse   # what c's own values start from
+                plain = _only_moves(frame)
+                start = Matrix.Translation(frame.translation) if plain else frame
+                inverse = undo @ frame @ start.inverted_safe()   # rounding stays in here
+                basis = start @ basis
+                if not self.dry_run:
+                    c.matrix_parent_inverse = inverse
+                    if plain:   # its rotation and scale keep the numbers they have
+                        c.location += start.translation
+                    else:
+                        c.matrix_basis = basis
+            elif free and (c.constraints or _skewed(new_basis)):
                 # setting matrix_world would straighten a skewed child, and count a constraint
                 # twice; the parent inverse leaves the child's own values alone
                 inverse = undo @ old_world @ inverse
@@ -615,7 +638,7 @@ def _fix_transforms(meshes, opt, rep, layout):
             rep.change("transforms", note)
             if not rep.dry_run:
                 _apply_to_mesh(obj.data, matrix, mirrored)
-            layout.set_world(obj, obj.matrix_world @ matrix.inverted())
+            layout.set_world(obj, obj.matrix_world @ matrix.inverted(), applied=True)
 
 
 def _transforms_to_apply(objs, opt, rep, layout, referenced):

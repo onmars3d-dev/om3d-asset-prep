@@ -2,9 +2,11 @@
 """Fix never changes what an object looks like in the scene. What it can't do safely,
 it skips and lists."""
 import glob
+import math
 import os
 
 import bpy
+from mathutils import Matrix, Vector
 
 import helpers
 
@@ -133,6 +135,84 @@ class SkewedChildren(FixTest):
         self.fix_only(fix_empty_parents=True)
         self.assertIsNone(child.parent)
         self.assertStill(child, before)
+
+
+class ParentedWithCtrlP(FixTest):
+    """Ctrl+P keeps a child as it is with a parent inverse, which makes up for the rotation and
+    scale the parent has at that moment. Once Fix has applied those there is nothing left to
+    make up for, so the child must not end up with them the other way round."""
+
+    def crate(self):
+        """A body from a file in centimetres, lying on its side, and a clean lid on it."""
+        body = helpers.cube("SM_Crate_Body_low", (-4.5, 5.8, -1.5), size=100)
+        body.scale, body.rotation_euler = (0.01, 0.01, 0.01), (math.pi / 2, 0, 0)
+        return body, helpers.ctrl_p(helpers.cube("SM_Crate_Lid_low", (3, 1, 7)), body)
+
+    def assertClean(self, obj, before):
+        """In the same place, and without rotation and scale: its own and what it really has."""
+        self.assertLess(helpers.max_move(before, helpers.world_verts(obj)), 1e-5)
+        for matrix in (obj.matrix_basis, obj.matrix_world):
+            off = matrix.to_3x3() - Matrix.Identity(3)
+            self.assertLess(max(abs(x) for row in off for x in row), 1e-5, matrix)
+
+    def test_a_clean_child_stays_as_it_is(self):
+        _body, lid = self.crate()
+        before, mesh = helpers.world_verts(lid), [v.co.copy() for v in lid.data.vertices]
+        self.assertEqual(self.fix_only(fix_transforms=True),
+                         "Transforms: SM_Crate_Body_low: applied rotation and scale")
+        self.assertClean(lid, before)
+        self.assertEqual([v.co for v in lid.data.vertices], mesh)
+        self.assertLess((lid.location - Vector((3, 1, 7))).length, 1e-5)
+
+    def test_a_parent_that_was_scaled_and_turned_after_that(self):
+        body, lid = self.crate()
+        body.scale, body.rotation_euler.z = (0.012, 0.012, 0.012), 0.8
+        before = helpers.world_verts(lid)
+        self.assertIn("SM_Crate_Lid_low: applied rotation and scale",
+                      self.fix_only(fix_transforms=True))
+        self.assertClean(lid, before)
+
+    def test_parts_that_hang_on_each_other(self):
+        _body, lid = self.crate()
+        parts = [lid]
+        for i in range(2):
+            part = helpers.cube(f"SM_Crate_P{i}_low", (2 + i, 7, 3 - i), size=100)
+            part.scale, part.rotation_euler = (0.01, 0.01, 0.01), (0.3, i, 1.1)
+            parts.append(helpers.ctrl_p(part, parts[-1]))
+        before = [helpers.world_verts(part) for part in parts]
+        self.fix_only(fix_transforms=True)
+        for part, verts in zip(parts, before):
+            self.assertClean(part, verts)
+
+    def test_a_clean_child_with_a_mirror_or_a_shared_mesh_is_not_skipped(self):
+        body, lid = self.crate()
+        lid.modifiers.new("Mirror", "MIRROR")
+        bolts = [helpers.ctrl_p(helpers.cube(f"SM_Crate_Bolt{i}_low", (i, 1, 2)), body) for i in (1, 2)]
+        bolts[1].data = bolts[0].data
+        before = {obj: helpers.world_verts(obj) for obj in (lid, *bolts)}
+        self.assertNotIn("Skipped", self.fix_only(fix_transforms=True))
+        for obj, verts in before.items():
+            self.assertClean(obj, verts)
+
+    def test_a_mirrored_child_that_is_skipped_keeps_its_numbers(self):
+        _body, lid = self.crate()
+        lid.scale, lid.rotation_euler = (1, -1, 1), (0, 0, math.radians(270))
+        before = helpers.world_verts(lid)
+        self.assertIn("negative scale", self.skipped(self.fix_only(fix_transforms=True), "SM_Crate_Lid_low"))
+        self.assertScale(lid, (1, -1, 1))
+        self.assertEqual([round(math.degrees(a)) for a in lid.rotation_euler], [0, 0, 270])
+        self.assertLess(helpers.max_move(before, helpers.world_verts(lid)), 1e-5)
+
+    def test_apply_location_too(self):
+        p = helpers.prefs()
+        p.apply_location = True
+        self.addCleanup(p.property_unset, "apply_location")
+        body, lid = self.crate()
+        body.location.x += 2
+        before = helpers.world_verts(lid)
+        self.fix_only(fix_transforms=True)
+        self.assertClean(lid, before)
+        self.assertLess(lid.matrix_world.translation.length, 1e-5)
 
 
 class AnimatedObjects(FixTest):

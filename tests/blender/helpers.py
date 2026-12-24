@@ -54,6 +54,15 @@ def update():
     bpy.context.view_layer.update()
 
 
+def ctrl_p(child, parent):
+    """Parent it like Ctrl+P > Object: a parent inverse keeps the child as it is."""
+    for obj in bpy.context.scene.objects:
+        obj.select_set(obj in (child, parent))
+    bpy.context.view_layer.objects.active = parent
+    bpy.ops.object.parent_set(type="OBJECT")
+    return child
+
+
 def world_verts(obj):
     """World-space verts with modifiers applied."""
     update()
