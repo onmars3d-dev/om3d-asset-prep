@@ -484,6 +484,24 @@ class ShapedByAnotherObject(ExplodeTest):
         bpy.ops.om3d.bake_reset()
         self.assertBack(before)
 
+    def test_an_animated_cutter_under_a_part_that_moves(self):
+        """It can't be held in place, so its values must be left alone."""
+        for reopen in (False, True):
+            with self.subTest(reopen=reopen):
+                self.build()
+                cutter = self.cutter(self.high())
+                cutter.parent = self.low("Zzz")
+                cutter.matrix_parent_inverse = Matrix.Translation(-self.low("Zzz").location)
+                cutter.keyframe_insert("location", frame=1)
+                before = self.places()
+                bpy.ops.om3d.bake_explode()
+                self.assertGreater(self.moves(before)[self.low("Zzz").name].length, 0.1)
+                if reopen:
+                    self.reopen()
+                self.scene.frame_set(1)
+                bpy.ops.om3d.bake_reset()
+                self.assertBack(before)
+
     def test_a_modifier_that_is_off_does_not_count(self):
         self.cutter(self.high(), self.high("Zzz"))
         mod = self.high().modifiers[0]
