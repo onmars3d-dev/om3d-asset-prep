@@ -1,8 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Rename to Convention and Name Pairs: the names objects end up with."""
+from unittest import mock
+
 import bpy
 
 import helpers
+from om3d_asset_prep import bake_ops
+from om3d_asset_prep import name_rows
 from om3d_asset_prep import report
 
 
@@ -78,3 +82,78 @@ class RenamedPairs(RenameTest):
     def test_a_second_object_named_like_the_collection_gets_a_part(self):
         self.assertEqual(self.rename(["Crate", "Crate.001"]),
                          {"Crate": "SM_Crate_low", "Crate.001": "SM_Crate_Part01_low"})
+
+
+class LinkedNamePairs(helpers.SceneTest):
+    """Name Pairs with an object linked from another .blend among the lows or highs."""
+
+    def build(self, linked_name, into):
+        obj = helpers.cube(linked_name, (6, 0, 0))
+        lib = self.path("lib.blend")
+        bpy.data.libraries.write(lib, {obj})
+        helpers.empty_scene(self)
+        cols = {n: helpers.add_collection(n) for n in ("Lows", "Highs")}
+        for name, x in (("Body", 0), ("Arm", 3)):
+            helpers.cube(name, (x, 0, 0), col=cols["Lows"])
+            helpers.cube(name + "_hp", (x, 0, 0), col=cols["Highs"])
+        with bpy.data.libraries.load(lib, link=True) as (_there, here):
+            here.objects = [linked_name]
+        self.linked = here.objects[0]
+        cols[into].objects.link(self.linked)
+        st = self.scene.om3d_bake_prep
+        st.name_low, st.name_high, st.name_asset = cols["Lows"], cols["Highs"], "Robot"
+        helpers.update()
+        self.cols = cols
+        return st
+
+    RENAMED = ["SM_Robot_Arm_high", "SM_Robot_Arm_low", "SM_Robot_Body_high", "SM_Robot_Body_low"]
+
+    def local_names(self):
+        return sorted(o.name for o in bpy.data.objects if o.library is None)
+
+    def test_a_linked_low_keeps_its_name_and_the_rest_are_renamed(self):
+        st = self.build("Bolt", "Lows")
+        bpy.ops.om3d.bake_name_apply()
+        self.assertEqual(self.local_names(), self.RENAMED)
+        self.assertEqual(self.linked.name, "Bolt")
+        rows = name_rows.decode(st.name_lines)
+        self.assertIn(name_rows.Low("Bolt", "", 0), rows)   # no new name: listed as linked
+
+    def test_a_linked_high_keeps_its_name(self):
+        st = self.build("Bolt_hp", "Highs")
+        helpers.cube("Bolt", (6, 0, 0), col=self.cols["Lows"])
+        helpers.update()
+        bpy.ops.om3d.bake_name_apply()
+        self.assertEqual(self.local_names(), sorted(self.RENAMED + ["SM_Robot_Bolt_low"]))
+        self.assertIn(name_rows.High("Bolt_hp", "", ""), name_rows.decode(st.name_lines))
+
+    def test_highs_on_a_linked_low_are_named_to_pair_with_it(self):
+        st = self.build("SM_Kit_Bolt_low", "Lows")
+        helpers.cube("thing_hp", (6, 0, 0), col=self.cols["Highs"])
+        helpers.update()
+        bpy.ops.om3d.bake_name_apply()
+        self.assertIn("SM_Kit_Bolt", [p.base for p in st.pairs])
+
+    def test_a_local_object_with_linked_mesh_data(self):
+        st = self.build("Bolt", "Lows")
+        self.cols["Lows"].objects.unlink(self.linked)
+        obj = helpers.add_object("Knob", self.linked.data, self.cols["Lows"])
+        obj.location.x = 6
+        bpy.data.objects.remove(self.linked)
+        helpers.update()
+        bpy.ops.om3d.bake_name_apply()
+        self.assertEqual(obj.name, "SM_Robot_Knob_low")
+        self.assertEqual(obj.data.name, "Bolt")
+
+    def test_the_panel_says_which_objects_are_linked(self):
+        st = self.build("Bolt", "Lows")
+        st.show_naming = True
+        for run in (bpy.ops.om3d.bake_name_preview, bpy.ops.om3d.bake_name_apply):
+            run()
+            layout = mock.MagicMock()
+            for draw in ("box", "column", "row"):
+                getattr(layout, draw).return_value = layout
+            bake_ops.draw_naming(layout, st)
+            labels = [c.kwargs["text"] for c in layout.label.call_args_list]
+            self.assertIn("Bolt (linked, not renamed)", labels)
+            self.assertNotIn("      was Bolt", labels)

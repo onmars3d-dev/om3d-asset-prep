@@ -450,7 +450,8 @@ class NamePlan:
 
 
 def plan_names(lows, highs, conv, asset, keep_names=True):
-    """Work out the new names. Nothing changes until apply_names()."""
+    """Work out the new names. Nothing changes until apply_names(). Objects linked from
+    another .blend can't be renamed: they are matched, and planned with the name they have."""
     lows = sorted([o for o in lows if o.type == "MESH"], key=lambda o: o.name)
     highs = sorted([o for o in highs if o.type == "MESH"], key=lambda o: o.name)
     matches = match_highs(lows, highs)
@@ -462,8 +463,8 @@ def plan_names(lows, highs, conv, asset, keep_names=True):
         else:
             by_low[m.low].append(m)
     _fill_empty_lows(lows, by_low)
-    moving = set(lows) | {m.high for m in matches if m.low is not None}
-    taken = {n for n in bpy.data.objects.keys() if bpy.data.objects[n] not in moving}
+    moving = {o for o in lows + [m.high for m in matches if m.low is not None] if not o.library}
+    taken = {o.name for o in bpy.data.objects if o not in moving}
     used = set()
     counter = [0]
 
@@ -472,6 +473,12 @@ def plan_names(lows, highs, conv, asset, keep_names=True):
 
     for lo in lows:
         part = ""
+        info = conv.parse(naming.strip_dup_suffix(lo.name)) if lo.library else None
+        if info and info["role"] == "low":   # name its highs so they pair with it
+            entry = NameEntry(lo, lo.name)
+            _name_highs(entry, by_low[lo], conv, info["asset"], info["part"], free, used)
+            plan.entries.append(entry)
+            continue
         if keep_names:
             info = conv.parse(naming.strip_dup_suffix(lo.name))
             part = ((info["part"] or info["asset"]) if info
@@ -481,33 +488,39 @@ def plan_names(lows, highs, conv, asset, keep_names=True):
             part = f"Part{counter[0]:02d}"
         part = naming.numbered(part, lambda p: free(conv.make(asset, p, "low"))
                                and free(conv.make(asset, p, "high")))
-        entry = NameEntry(lo, conv.make(asset, part, "low"))
+        entry = NameEntry(lo, lo.name if lo.library else conv.make(asset, part, "low"))
         used.add(entry.new_low)
-        ms = by_low[lo]
-        # main high: the untagged one with the biggest box; the rest get a tag
-        def vol(m):
-            b = world_bounds([m.high])
-            d = b[1] - b[0]
-            return d.x * d.y * d.z + d.length * 1e-6
-        tags = {m: naming.tag_from_name(m.high.name, lo.name) for m in ms}
-        untagged = sorted([m for m in ms if not tags[m]], key=vol, reverse=True)
-        tagged = sorted([m for m in ms if tags[m]], key=lambda m: m.high.name)
-        order = untagged + tagged
-        extra = 1
-        for i, m in enumerate(order):
-            if i == 0 and m in untagged:
-                tag = None
-            else:
-                tag = tags[m]
-                if not tag:
-                    extra += 1
-                    tag = f"{extra:02d}"
-            name = conv.make(asset, part, "high", naming.numbered(
-                tag or "", lambda t: free(conv.make(asset, part, "high", t))))
-            used.add(name)
-            entry.highs.append((m, name))
+        _name_highs(entry, by_low[lo], conv, asset, part, free, used)
         plan.entries.append(entry)
     return plan
+
+
+def _name_highs(entry, matches, conv, asset, part, free, used):
+    """Give each high matched to this low its name. The main high is the untagged one with
+    the biggest box; the rest get a tag."""
+    def vol(m):
+        b = world_bounds([m.high])
+        d = b[1] - b[0]
+        return d.x * d.y * d.z + d.length * 1e-6
+    tags = {m: naming.tag_from_name(m.high.name, entry.low.name) for m in matches}
+    untagged = sorted([m for m in matches if not tags[m]], key=vol, reverse=True)
+    tagged = sorted([m for m in matches if tags[m]], key=lambda m: m.high.name)
+    extra = 1
+    for i, m in enumerate(untagged + tagged):
+        if m.high.library:
+            entry.highs.append((m, m.high.name))
+            continue
+        if i == 0 and m in untagged:
+            tag = None
+        else:
+            tag = tags[m]
+            if not tag:
+                extra += 1
+                tag = f"{extra:02d}"
+        name = conv.make(asset, part, "high", naming.numbered(
+            tag or "", lambda t: free(conv.make(asset, part, "high", t))))
+        used.add(name)
+        entry.highs.append((m, name))
 
 
 def _fill_empty_lows(lows, by_low, ratio=3.0):
@@ -540,7 +553,7 @@ def apply_names(plan, data_names=True):
     """Rename in two passes so names inside the set can swap without clashing."""
     pairs = [(e.low, e.new_low) for e in plan.entries]
     pairs += [(m.high, n) for e in plan.entries for m, n in e.highs]
-    pairs = [(o, n) for o, n in pairs if o.name != n]
+    pairs = [(o, n) for o, n in pairs if o.name != n and not o.library]
     for i, (o, _n) in enumerate(pairs):
         o.name = f"__om3d_rename_{i}"
     done = 0
@@ -548,7 +561,7 @@ def apply_names(plan, data_names=True):
         o.name = n
         done += 1
         me = o.data
-        if data_names and me is not None and me.users == 1 and me.name != n:
+        if data_names and me is not None and not me.library and me.users == 1 and me.name != n:
             if bpy.data.meshes.get(n) in (None, me):
                 me.name = n
     return done

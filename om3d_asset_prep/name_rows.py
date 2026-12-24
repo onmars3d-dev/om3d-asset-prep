@@ -7,6 +7,7 @@ is defined once. Pure Python (no bpy): tests/test_name_rows.py.
 """
 from collections import namedtuple
 
+# In both, new is '' for an object linked from another .blend: it can't be renamed.
 # A low and the name it gets. highs: how many highs were matched to it.
 Low = namedtuple("Low", "old new highs")
 # A high and the name it gets. close_to: name of another low it sits almost as close to

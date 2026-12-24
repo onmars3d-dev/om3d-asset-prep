@@ -22,6 +22,7 @@ class RoundTrip(unittest.TestCase):
                 High("lid_hp", "SM_Crate_Lid_high", ""),
                 High("lid_bolts", "SM_Crate_Lid_high_Bolts", "hinge_hp"),
                 Low("base", "SM_Crate_Base_low", 0),
+                Low("linked", "", 1),
                 Unmatched("stray_hp", "no low nearby")]
         self.assertEqual(name_rows.decode(name_rows.encode(rows)), rows)
 

@@ -192,10 +192,10 @@ def _plan_rows(plan):
     """The rename plan as rows for the panel. Read the names before apply_names() runs."""
     rows = []
     for e in plan.entries:
-        rows.append(name_rows.Low(e.low.name, e.new_low, len(e.highs)))
+        rows.append(name_rows.Low(e.low.name, "" if e.low.library else e.new_low, len(e.highs)))
         for m, n in e.highs:
             close_to = m.runner_up.name if (m.close_call and m.runner_up) else ""
-            rows.append(name_rows.High(m.high.name, n, close_to))
+            rows.append(name_rows.High(m.high.name, "" if m.high.library else n, close_to))
     for m in plan.unmatched:
         rows.append(name_rows.Unmatched(m.high.name, m.reason))
     return rows
@@ -276,7 +276,9 @@ class OM3D_OT_bake_name_apply(bpy.types.Operator):
         # pair what was just named, even if the highs' collection is hidden
         objs = list(state.name_low.all_objects) + list(state.name_high.all_objects)
         store_pairs(state, bake.find_pairs(objs, _conv(context)))
-        self.report({"INFO"}, f"Renamed {n} objects. {len(plan.unmatched)} highs unmatched")
+        linked = sum(1 for r in rows if not isinstance(r, name_rows.Unmatched) and not r.new)
+        self.report({"INFO"}, f"Renamed {n} objects. {len(plan.unmatched)} highs unmatched"
+                              + (f", {linked} linked and not renamed" if linked else ""))
         return {"FINISHED"}
 
 
@@ -526,18 +528,19 @@ def draw_naming(layout, state):
         if isinstance(row, name_rows.Low):
             col.separator()
             r = col.row(align=True)
-            r.label(text=row.new, icon="MESH_PLANE")
-            if not renamed:
+            r.label(text=row.new or f"{row.old} (linked, not renamed)", icon="MESH_PLANE")
+            if row.new and not renamed:
                 col.label(text=f"      was {row.old}")
             if row.highs == 0:
                 col.label(text="      no high matched", icon="UNLINKED")
         elif isinstance(row, name_rows.High):
             r = col.row(align=True)
-            r.label(text=f"   {row.new}", icon="QUESTION" if row.close_to else "MESH_ICOSPHERE")
+            r.label(text=f"   {row.new or row.old + ' (linked, not renamed)'}",
+                    icon="QUESTION" if row.close_to else "MESH_ICOSPHERE")
             op = r.operator("om3d.bake_select", text="", icon="RESTRICT_SELECT_OFF", emboss=False)
             op.what = "NAME"
-            op.name = row.new if renamed else row.old
-            if not renamed:
+            op.name = row.new if row.new and renamed else row.old
+            if row.new and not renamed:
                 col.label(text=f"         was {row.old}")
             if row.close_to:
                 col.label(text=f"         matched, but also close to {row.close_to}: worth a look")
