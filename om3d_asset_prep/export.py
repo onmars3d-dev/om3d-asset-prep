@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 
 import bmesh
 import bpy
+import numpy as np
 from mathutils import Matrix, Vector
 
 from . import bake
@@ -232,7 +233,7 @@ def plan(context, objects, conv, s, scene_report=None):
         elif s.include_high and s.preset != "UNREAL":
             job.warnings.append("No highs found for the bake file")
         job.objects = [o for o, _l in lows] + g["high"] + g["col"]
-        job.pivot = _pivot([o for o, _l in lows], s.pivot)
+        job.pivot = _pivot([o for o, _l in lows], s.pivot, dg)
         _name_clashes(job)
         if scene_report:
             job.warnings += scene_warnings(scene_report, job.objects)
@@ -264,10 +265,30 @@ def _name_clashes(job):
                 job.warnings.append(f"{os.path.basename(f.path)}: {c} meshes would be named {n}")
 
 
-def _pivot(objs, mode):
+def _exact_bounds(objs, depsgraph):
+    """(min, max) world-space corners of the verts themselves, or None. The box Blender keeps
+    per object turns with the object, so on a rotated one it reaches past the mesh."""
+    lows, highs = [], []
+    for o in objs:
+        ev = o.evaluated_get(depsgraph)
+        me = ev.to_mesh()
+        co = np.empty(len(me.vertices) * 3, np.float32)
+        me.vertices.foreach_get("co", co)
+        ev.to_mesh_clear()
+        if len(co):
+            m = np.array(o.matrix_world)
+            world = co.reshape(-1, 3) @ m[:3, :3].T + m[:3, 3]
+            lows.append(world.min(axis=0))
+            highs.append(world.max(axis=0))
+    if not lows:
+        return None
+    return Vector(np.min(lows, axis=0)), Vector(np.max(highs, axis=0))
+
+
+def _pivot(objs, mode, depsgraph):
     if mode == "KEEP" or not objs:
         return Vector((0.0, 0.0, 0.0))
-    b = bake.world_bounds(objs)
+    b = _exact_bounds(objs, depsgraph)
     if b is None:
         return Vector((0.0, 0.0, 0.0))
     lo, hi = b
