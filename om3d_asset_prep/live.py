@@ -27,6 +27,7 @@ def _on_depsgraph(scene, depsgraph):
         return
     watched = check_report.watched(scene)
     hit = False
+    meshes = set()
     for u in depsgraph.updates:
         idb = u.id.original if u.id else None
         if isinstance(idb, bpy.types.Object):
@@ -37,11 +38,12 @@ def _on_depsgraph(scene, depsgraph):
                 _moved.add(idb.name)
                 hit = True
         elif isinstance(idb, bpy.types.Mesh) and u.is_updated_geometry:
-            for name in watched:
-                obj = scene.objects.get(name)
-                if obj is not None and obj.data == idb:
-                    _dirty.add(name)
-                    hit = True
+            meshes.add(idb)
+    if meshes:  # one pass over the scene, however many meshes changed
+        for obj in scene.objects:
+            if obj.type == "MESH" and obj.data in meshes and obj.name in watched:
+                _dirty.add(obj.name)
+                hit = True
     if hit:
         _last_change[0] = time.monotonic()
         # ask Blender, not a flag: a file load drops pending timers without telling us
