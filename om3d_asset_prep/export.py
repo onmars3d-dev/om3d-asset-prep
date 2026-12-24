@@ -116,12 +116,13 @@ def tri_count(obj, depsgraph):
 OFF_REASON = turned_off.REASON + ", so its modifiers, shape keys and constraints can't be applied"
 
 
-def _turned_off(obj, depsgraph, lost):
+def _turned_off(obj, depsgraph, on, lost):
     """True when Blender can't give us this mesh in its place with its modifiers and shape
     keys applied, because the object is disabled in viewports or in an excluded collection."""
     needs = (obj in lost or any(m.show_viewport for m in obj.modifiers)
              or obj.data.shape_keys is not None)
-    return needs and not obj.evaluated_get(depsgraph).is_evaluated
+    return needs and obj not in on and (
+        obj in lost or not turned_off.has_modifiers_applied(obj, depsgraph))
 
 
 NOT_A_MESH = {"CURVE": "curve", "SURFACE": "surface", "FONT": "text", "META": "metaball"}
@@ -142,8 +143,12 @@ def _shows_instances(obj, depsgraph):
     """True when there is more to see than the object's own mesh: instances from Geometry
     Nodes, particles or its Instancing settings. Older Blender versions can't tell."""
     ev = obj.evaluated_get(depsgraph)
-    return (hasattr(ev, "evaluated_geometry") and ev.is_evaluated
-            and ev.evaluated_geometry().instances_pointcloud() is not None)
+    if not hasattr(ev, "evaluated_geometry"):
+        return False
+    try:
+        return ev.evaluated_geometry().instances_pointcloud() is not None
+    except TypeError:   # Blender didn't work it out, because the object is turned off
+        return False
 
 
 def plan(context, objects, conv, s, scene_report=None):
@@ -152,6 +157,7 @@ def plan(context, objects, conv, s, scene_report=None):
     if not s.root:
         p.errors.append("Set an export folder first")
     lost = turned_off.refresh(context)
+    on = turned_off.turned_on(context.view_layer)
     dg = context.evaluated_depsgraph_get()
     groups = {}   # asset -> {"low": [(obj, lod)], "high": [], "col": []}
     collision = []
@@ -186,7 +192,7 @@ def plan(context, objects, conv, s, scene_report=None):
         if lod and not s.lods:
             p.skipped.append((obj.name, f"LOD{lod} (LODs off in this preset)"))
             continue
-        if (role == "low" or s.include_high) and _turned_off(obj, dg, lost):
+        if (role == "low" or s.include_high) and _turned_off(obj, dg, on, lost):
             p.skipped.append((obj.name, OFF_REASON))
             continue
         bucket(asset)[role].append((obj, lod) if role == "low" else obj)
@@ -197,7 +203,7 @@ def plan(context, objects, conv, s, scene_report=None):
             asset = conv.collision_asset(obj.name)
         if not asset:
             p.skipped.append((obj.name, "collision name doesn't say which asset"))
-        elif _turned_off(obj, dg, lost):
+        elif _turned_off(obj, dg, on, lost):
             p.skipped.append((obj.name, OFF_REASON))
         else:
             bucket(asset)["col"].append(obj)

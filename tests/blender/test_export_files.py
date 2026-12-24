@@ -319,6 +319,14 @@ class TurnedOffObjects(helpers.SceneTest):
         self.assertTrue(self.skipped(lines, "SM_Crate_high"), lines)
         self.assertEqual(self.files(), ["Crate/SM_Crate_low.fbx"])
 
+    def test_one_with_a_child_that_is_on_is_skipped_too(self):
+        """Blender works out where it is for the child, but still not its modifiers."""
+        child = helpers.cube("Child")
+        child.parent = self.build()
+        lines = self.export("MARMOSET")
+        self.assertTrue(self.skipped(lines, "SM_Crate_high"), lines)
+        self.assertEqual(self.files(), ["Crate/SM_Crate_low.fbx"])
+
     def test_export_for_baking_skips_it_too(self):
         self.build()
         self.scene.om3d_bake_prep.scope = "ALL"
