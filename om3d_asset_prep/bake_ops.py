@@ -475,7 +475,7 @@ class OM3D_OT_bake_export(bpy.types.Operator):
                                          "for Toolbag's suffix pairing"),
         ("SUBSTANCE", "Substance Painter", "Low FBX per asset plus a high FBX with matching "
                                            "names, for Match by Mesh Name")])
-    dry_run: bpy.props.BoolProperty(default=False)
+    dry_run: bpy.props.BoolProperty(name="Dry Run", default=False, options={"SKIP_SAVE"})
 
     @classmethod
     def description(cls, context, props):

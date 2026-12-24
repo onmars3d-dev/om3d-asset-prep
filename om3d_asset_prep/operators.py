@@ -49,7 +49,7 @@ class OM3D_OT_scene_prep_check(bpy.types.Operator):
                ("SELECTED", "Selected", "Selected objects"),
                ("VISIBLE", "Visible", "Objects visible in the view layer"),
                ("ALL", "All", "Every object in the scene")],
-        default="PANEL",
+        default="PANEL", options={"SKIP_SAVE"},      # the next click goes by the panel again
     )
 
     def execute(self, context):
@@ -258,14 +258,14 @@ class OM3D_OT_scene_prep_fix(bpy.types.Operator):
     bl_label = "Fix"
     bl_options = {"REGISTER", "UNDO"}
 
-    dry_run: bpy.props.BoolProperty(name="Preview Only", default=False)
+    dry_run: bpy.props.BoolProperty(name="Preview Only", default=False, options={"SKIP_SAVE"})
     scope: bpy.props.EnumProperty(
         name="Scope",
         items=[("PANEL", "Panel Setting", "Use the scope set in the Scene Prep panel"),
                ("SELECTED", "Selected", "Selected objects"),
                ("VISIBLE", "Visible", "Objects visible in the view layer"),
                ("ALL", "All", "Every object in the scene")],
-        default="PANEL",
+        default="PANEL", options={"SKIP_SAVE"},      # the next click goes by the panel again
     )
 
     @classmethod

@@ -204,7 +204,7 @@ class OM3D_OT_export_batch(bpy.types.Operator):
     bl_label = "Export"
     bl_options = {"REGISTER"}
 
-    dry_run: bpy.props.BoolProperty(name="Dry Run", default=False)
+    dry_run: bpy.props.BoolProperty(name="Dry Run", default=False, options={"SKIP_SAVE"})
 
     @classmethod
     def description(cls, context, props):

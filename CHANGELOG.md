@@ -40,6 +40,7 @@
 - Merge by Distance no longer collapses thin bevels and other very short edges. It merges what the Overlapping verts check lists.
 - Overlapping verts no longer lists the rows of a thin bevel, and now does list two verts in the same place when an edge joins them. The check also no longer freezes on a mesh with a dense part that was scaled to nothing: 10,000 verts took about 20 seconds.
 - After a Fix with its own scope (from the redo panel or a script), the issue list covers the objects that were fixed. Before, it went back to the scope set in the panel.
+- Fix and Check go by the Scope in the panel again on the next click after you change Scope in Adjust Last Operation. Before, Blender kept the changed one, so Fix could run on the whole scene while the panel said Selected. Batch Export and Export for Baking run from search or a shortcut no longer stay a dry run after a Dry Run.
 - Export, Export for Baking, Rename Pairs and the buttons that select objects now wait while OM3D Retopo Draw is running ("Exit Retopo Draw first"), as Fix and Find Pairs did already. They leave Edit Mode, which replaced the mesh you were drawing on. The messages now call the tool Retopo Draw instead of Topo Draw.
 - Live no longer reads meshes over 50,000 faces after every edit. With a dense high in the scene, each sculpt stroke froze Blender for seconds. Scale, rotation, names and materials are still followed; the mesh issues stay as they were, and a line in the panel tells you to run Check Scene again.
 - Check Scene shows a percentage at the mouse pointer while it works.
