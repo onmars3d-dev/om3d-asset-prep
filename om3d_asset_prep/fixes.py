@@ -150,6 +150,31 @@ def _alive(obj):
         return False
 
 
+def _animated(obj):
+    """Keyframes, NLA strips or drivers on the object. They write its values back, so a
+    transform that was applied or moved to a child would count twice."""
+    ad = obj.animation_data
+    return ad is not None and bool(ad.action or ad.nla_tracks or ad.drivers)
+
+
+def _why_animated(obj):
+    """Why obj's transform must stay as it is, or '' when nothing on it or right under it
+    is animated."""
+    if _animated(obj):
+        return "animated"
+    child = next((c for c in obj.children if _animated(c)), None)
+    return f"its child {child.name} is animated" if child is not None else ""
+
+
+def _follows_animation(obj):
+    p = obj.parent
+    while p is not None:
+        if _animated(p):
+            return True
+        p = p.parent
+    return False
+
+
 def _depth(obj):
     d, p = 0, obj.parent
     while p is not None:
@@ -249,8 +274,9 @@ def _fix_hierarchy(objects, opt, rep):
             if e.instance_type == "COLLECTION":
                 rep.skip("hierarchy", f"{e.name} (collection instance)")
                 continue
-            if e.animation_data and e.animation_data.action:
-                rep.skip("hierarchy", f"{e.name} (animated)")
+            why = _why_animated(e)
+            if why:
+                rep.skip("hierarchy", f"{e.name} ({why})")
                 continue
             if e.constraints:
                 rep.skip("hierarchy", f"{e.name} (has constraints)")
@@ -268,6 +294,12 @@ def _fix_hierarchy(objects, opt, rep):
     if opt.flatten:
         for o in sorted([o for o in objects if _alive(o)], key=_depth, reverse=True):
             if o.parent is not None and not _linked(o):
+                if _animated(o):
+                    rep.skip("hierarchy", f"{o.name} (animated)")
+                    continue
+                if _follows_animation(o):
+                    rep.skip("hierarchy", f"{o.name} (follows an animated parent)")
+                    continue
                 if _skewed(o.matrix_world):
                     rep.skip("hierarchy", f"{o.name} (skewed by the uneven scale of a parent)")
                     continue
@@ -371,6 +403,10 @@ def _fix_transforms(meshes, opt, rep):
             continue
         if not _single_user_mesh(obj, rep, "transforms"):
             continue
+        why = _why_animated(obj)
+        if why:
+            rep.skip("transforms", f"{obj.name} ({why})")
+            continue
         if (has_scale or has_rot) and any(m.type == "MULTIRES" for m in obj.modifiers):
             # Mesh.transform doesn't rescale Multires displacement; Blender's own Apply does
             rep.skip("transforms", f"{obj.name} (has a Multires modifier; use Object > Apply instead)")
@@ -429,6 +465,10 @@ def _fix_origins(meshes, opt, rep):
             target = Vector((c[0], c[1], lo[2] if opt.origin == "BOTTOM" else c[2]))
         local = mw.inverted() @ target
         if local.length < 1e-6:
+            continue
+        why = _why_animated(obj)
+        if why:
+            rep.skip("origins", f"{obj.name} ({why})")
             continue
         label = {"BOUNDS": "bounds center", "BOTTOM": "bottom center", "WORLD": "world origin"}[opt.origin]
         rep.change("origins", f"{obj.name}: origin to {label}")

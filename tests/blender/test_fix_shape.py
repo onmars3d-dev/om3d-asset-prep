@@ -128,3 +128,86 @@ class SkewedChildren(FixTest):
         self.fix_only(fix_empty_parents=True)
         self.assertIsNone(child.parent)
         self.assertStill(child, before)
+
+
+class AnimatedObjects(FixTest):
+    """Keyframes and drivers would write the old values back over an applied transform."""
+
+    def replay(self):
+        self.scene.frame_set(2)
+        self.scene.frame_set(1)
+
+    def check(self, objs, listed, **settings):
+        before = [helpers.world_verts(o) for o in objs]
+        log = self.fix_only(**settings)
+        self.replay()
+        for obj, verts in zip(objs, before):
+            with self.subTest(obj=obj.name):
+                self.assertLess(helpers.max_move(verts, helpers.world_verts(obj)), 1e-4)
+        self.assertIn("animated", self.skipped(log, listed), log)
+
+    def keyed(self, name="SM_A_low"):
+        obj = helpers.cube(name)
+        obj.scale, obj.rotation_euler = (2, 1, 1), (0, 0, 0.5)
+        obj.keyframe_insert("scale", frame=1)
+        obj.keyframe_insert("rotation_euler", frame=1)
+        return obj
+
+    def parent_with_keyed_child(self, parent):
+        parent.scale = (2, 2, 2)
+        child = helpers.cube("SM_K_low", (2, 0, 0))
+        child.parent = parent
+        child.keyframe_insert("location", frame=1)
+        return child
+
+    def test_keyed_object(self):
+        self.check([self.keyed()], "SM_A_low", fix_transforms=True)
+
+    def test_driven_object(self):
+        obj = helpers.cube("SM_A_low")
+        obj.driver_add("scale", 0).driver.expression = "2.0"
+        self.check([obj], "SM_A_low", fix_transforms=True)
+
+    def test_parent_of_a_keyed_child(self):
+        parent = helpers.cube("SM_P_low")
+        child = self.parent_with_keyed_child(parent)
+        self.check([parent, child], "SM_P_low", fix_transforms=True)
+
+    def test_origin_of_a_keyed_object(self):
+        obj = helpers.cube("SM_A_low", (1, 2, 3))
+        obj.keyframe_insert("location", frame=1)
+        self.check([obj], "SM_A_low", fix_origin="BOTTOM")
+
+    def test_group_empty_with_a_keyed_child(self):
+        empty = helpers.add_object("Grp", None)
+        child = self.parent_with_keyed_child(empty)
+        self.check([child], "Grp", fix_empty_parents=True)
+
+    def test_flatten_keeps_an_animated_child_and_a_child_that_follows_an_animated_parent(self):
+        parent = self.keyed("SM_P_low")
+        parent.scale = (1, 1, 1)
+        parent.keyframe_insert("scale", frame=1)
+        middle = helpers.add_object("Middle", None)
+        middle.parent = parent
+        rider = helpers.cube("SM_R_low", (3, 0, 0))
+        rider.parent = middle
+        still = helpers.cube("SM_S_low")
+        child = helpers.cube("SM_K_low", (2, 0, 0))
+        child.parent = still
+        child.keyframe_insert("location", frame=1)
+        still.location.x = 5
+        helpers.update()
+        self.check([rider, child], "SM_R_low", fix_flatten=True)
+        self.assertEqual((rider.parent, child.parent), (middle, still))
+
+    def test_objects_that_are_not_animated_are_still_fixed(self):
+        self.keyed()
+        other = helpers.cube("SM_B_low", (5, 0, 0))
+        other.scale = (2, 2, 2)
+        self.fix()
+        self.assertScale(other, (1, 1, 1))
+
+    def test_an_animated_object_with_nothing_to_apply_is_not_listed(self):
+        obj = helpers.cube("SM_A_low", (1, 0, 0))
+        obj.keyframe_insert("location", frame=1)
+        self.assertEqual(self.skipped(self.fix(), "SM_A_low"), "")
