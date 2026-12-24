@@ -46,7 +46,7 @@ def non_manifold(bm):
     game assets, and wire edges are reported by loose_geometry.
     """
     edges = [e for e in bm.edges if len(e.link_faces) > 2]
-    verts = [v for v in bm.verts if len(v.link_faces) > 1 and _fan_count(v) > 1]
+    verts = [v for v in bm.verts if not v.is_manifold and len(v.link_faces) > 1 and _fan_count(v) > 1]
     return {"edges": edges, "verts": verts}
 
 

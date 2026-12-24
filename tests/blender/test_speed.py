@@ -10,6 +10,7 @@ import unittest
 
 import bmesh
 import bpy
+from mathutils import Matrix
 
 import helpers
 from om3d_asset_prep import live
@@ -199,6 +200,35 @@ class OverlappingVerts(helpers.SceneTest):
         collapsed, listed = self.check_time(0, faces=False)
         self.assertEqual((none, listed), (0, 61 * 61))
         self.assertLess(collapsed, full * 20)
+
+
+class NonManifold(unittest.TestCase):
+    def mesh(self):
+        bm = bmesh.new()
+        self.addCleanup(bm.free)
+        return bm
+
+    def test_caps_with_many_sides(self):
+        bm = self.mesh()
+        bmesh.ops.create_cone(bm, segments=4000, radius1=1, radius2=1, depth=1, cap_ends=True)
+        start = time.perf_counter()
+        self.assertEqual(mesh_checks.non_manifold(bm), {"edges": [], "verts": []})
+        self.assertLess(time.perf_counter() - start, 0.5)
+
+    def test_where_parts_only_touch_in_a_vert(self):
+        """Random blocks of a raster, merged. Each vert is compared with walking around it."""
+        rng, total = random.Random(4), 0
+        for _ in range(15):
+            bm = self.mesh()
+            for _ in range(12):
+                bmesh.ops.create_cube(bm, size=1, matrix=Matrix.Translation([rng.randrange(3) for _ in range(3)]))
+            bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=0.01)
+            bmesh.ops.delete(bm, geom=[f for f in bm.faces if rng.random() < 0.2], context="FACES")
+            bmesh.ops.reverse_faces(bm, faces=[f for f in bm.faces if rng.random() < 0.2])
+            touching = {v for v in bm.verts if len(v.link_faces) > 1 and mesh_checks._fan_count(v) > 1}
+            self.assertEqual(set(mesh_checks.non_manifold(bm)["verts"]), touching)
+            total += len(touching)
+        self.assertGreater(total, 5)
 
 
 class OverlappingUVs(unittest.TestCase):
