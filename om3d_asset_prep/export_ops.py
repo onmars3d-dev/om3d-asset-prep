@@ -214,6 +214,8 @@ class OM3D_OT_export_batch(bpy.types.Operator):
                 "Your scene isn't changed")
 
     def execute(self, context):
+        if not self.dry_run and scene_checks.wait_for_retopo_draw(self):
+            return {"CANCELLED"}
         st = context.scene.om3d_export
         objs = scene_checks.gather_objects(context, st.scope)
         s = settings_from(context, st.preset)

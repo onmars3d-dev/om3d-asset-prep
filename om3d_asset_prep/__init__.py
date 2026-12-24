@@ -185,7 +185,7 @@ class OM3D_AP_ScenePrepState(bpy.types.PropertyGroup):
     live_update: bpy.props.BoolProperty(
         name="Live", default=True,
         description="Re-check objects you edit, a moment after you stop "
-                    "(paused while Topo Draw is running)")
+                    "(paused while Retopo Draw is running)")
     show_legend: bpy.props.BoolProperty(name="Legend", default=False)
     mode: bpy.props.EnumProperty(
         name="Mode",

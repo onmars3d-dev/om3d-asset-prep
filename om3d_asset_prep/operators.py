@@ -96,6 +96,8 @@ class OM3D_OT_scene_prep_select(bpy.types.Operator):
         return f"Select every object with {_label(properties.key)}"
 
     def execute(self, context):
+        if scene_checks.wait_for_retopo_draw(self):
+            return {"CANCELLED"}
         state = context.scene.om3d_scene_prep
         objs = _target_objects(context, state, self.key, self.object_name)
         if not objs:
@@ -129,8 +131,7 @@ class OM3D_OT_scene_prep_select_elements(bpy.types.Operator):
     def execute(self, context):
         if self.key not in scene_checks.ELEMENT_CHECKS:
             return {"CANCELLED"}
-        if scene_checks.topo_draw_running():
-            self.report({"WARNING"}, "Exit Topo Draw first")
+        if scene_checks.wait_for_retopo_draw(self):
             return {"CANCELLED"}
         state = context.scene.om3d_scene_prep
         objs = [o for o in _target_objects(context, state, self.key, self.object_name)
@@ -284,8 +285,7 @@ class OM3D_OT_scene_prep_fix(bpy.types.Operator):
         return _confirm(self, context, event, fix_target_text(context, scope))
 
     def execute(self, context):
-        if scene_checks.topo_draw_running():
-            self.report({"WARNING"}, "Exit Topo Draw first")
+        if scene_checks.wait_for_retopo_draw(self):
             return {"CANCELLED"}
         state = context.scene.om3d_scene_prep
         scope = state.scope if self.scope == "PANEL" else self.scope
@@ -371,8 +371,7 @@ class OM3D_OT_scene_prep_fix_issue(bpy.types.Operator):
     def execute(self, context):
         if self.key not in ISSUE_FIX:
             return {"CANCELLED"}
-        if scene_checks.topo_draw_running():
-            self.report({"WARNING"}, "Exit Topo Draw first")
+        if scene_checks.wait_for_retopo_draw(self):
             return {"CANCELLED"}
         state = context.scene.om3d_scene_prep
         item = _find_issue(state, self.key)

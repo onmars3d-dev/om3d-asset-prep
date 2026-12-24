@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Live refresh (xView style): re-check objects you edit, after a short pause.
 
-Only objects from the last check are watched. Paused while Topo Draw runs,
+Only objects from the last check are watched. Paused while Retopo Draw runs,
 since reading an edit mesh from Python would disturb its held BMesh.
 """
 import time

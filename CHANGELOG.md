@@ -36,6 +36,7 @@
 - Merge by Distance no longer collapses thin bevels and other very short edges. It merges what the Overlapping verts check lists.
 - Overlapping verts no longer lists the rows of a thin bevel, and now does list two verts in the same place when an edge joins them. The check also no longer freezes on a mesh with a dense part that was scaled to nothing: 10,000 verts took about 20 seconds.
 - After a Fix with its own scope (from the redo panel or a script), the issue list covers the objects that were fixed. Before, it went back to the scope set in the panel.
+- Export, Export for Baking, Rename Pairs and the buttons that select objects now wait while OM3D Retopo Draw is running ("Exit Retopo Draw first"), as Fix and Find Pairs did already. They leave Edit Mode, which replaced the mesh you were drawing on. The messages now call the tool Retopo Draw instead of Topo Draw.
 - Live Update is faster when you only move, rotate or scale an object. A move can't change what is wrong with a mesh, so only the object-level checks (scale, rotation, names) run again and the mesh results are kept. Before, every mesh check ran again after each move.
 - With Live Update off, the green highlight now follows an object you move. Before, it stayed behind at the old position until the next check.
 - The Fix confirm dialogs say what they will change: "Fix 214 visible objects?", "Triangulate n-gons on 3 objects?".

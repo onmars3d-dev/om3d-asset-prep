@@ -208,6 +208,15 @@ def topo_draw_running():
     return bool(getattr(wm, "om3d_topo_running", False))
 
 
+def wait_for_retopo_draw(op):
+    """True, with a warning, while Retopo Draw runs. For buttons that leave Edit Mode: that would
+    take away the edit mesh it works on."""
+    if topo_draw_running():
+        op.report({"WARNING"}, "Exit Retopo Draw first")
+        return True
+    return False
+
+
 HARD_DOT = 0.999  # corner normals closer than ~2.5 degrees count as one smooth normal
 
 
@@ -285,7 +294,7 @@ def mesh_options(obj, opt):
 
 def read_bmesh(obj):
     """(bm, owned). In Edit Mode reads the live edit mesh, read only.
-    Never grabs an edit-mesh wrapper while Topo Draw runs (it holds its own)."""
+    Never grabs an edit-mesh wrapper while Retopo Draw runs (it holds its own)."""
     if obj.mode == "EDIT" and not topo_draw_running():
         return bmesh.from_edit_mesh(obj.data), False
     bm = bmesh.new()

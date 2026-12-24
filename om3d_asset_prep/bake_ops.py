@@ -277,6 +277,8 @@ class OM3D_OT_bake_name_apply(bpy.types.Operator):
             message="Rename the lows and highs to the convention? Ctrl+Z undoes it")
 
     def execute(self, context):
+        if scene_checks.wait_for_retopo_draw(self):
+            return {"CANCELLED"}
         state = context.scene.om3d_bake_prep
         if not _check_name_cols(state, self):
             return {"CANCELLED"}
@@ -304,8 +306,7 @@ class OM3D_OT_bake_pair(bpy.types.Operator):
     bl_options = {"REGISTER"}
 
     def execute(self, context):
-        if scene_checks.topo_draw_running():
-            self.report({"WARNING"}, "Finish Topo Draw first")
+        if scene_checks.wait_for_retopo_draw(self):
             return {"CANCELLED"}
         res = run_pairing(context)
         bad = sum(1 for p in res.pairs if p.problems)
@@ -343,6 +344,8 @@ class OM3D_OT_bake_select(bpy.types.Operator):
         return self.execute(context)
 
     def execute(self, context):
+        if scene_checks.wait_for_retopo_draw(self):
+            return {"CANCELLED"}
         state = context.scene.om3d_bake_prep
         names = []
         if self.what == "NAME":
@@ -479,6 +482,8 @@ class OM3D_OT_bake_export(bpy.types.Operator):
                                "for Substance Painter (Match by Mesh Name)"}[props.target])
 
     def execute(self, context):
+        if not self.dry_run and scene_checks.wait_for_retopo_draw(self):
+            return {"CANCELLED"}
         state = context.scene.om3d_bake_prep
         res = run_pairing(context)
         if not res.pairs:
