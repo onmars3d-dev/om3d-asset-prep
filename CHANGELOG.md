@@ -9,6 +9,7 @@
 - Substance, Marmoset and Export for Baking no longer stop with a Python error when one of the objects is linked from another .blend. Before, one linked asset cancelled the whole batch.
 - Batch Export uses the materials set on the object (slot set to Object) instead of the mesh's own. Before, instances with their own colors all came out with the base material.
 - Fix no longer stops half way when one object has a scale of 0 on an axis. That object is skipped and listed, and the rest are fixed.
+- Fix no longer changes the shape of a rotated child whose parent has uneven scale. Applying the parent's scale leaves the child as it was. Remove Group Empties and Flatten Hierarchy keep the parent when unparenting would straighten the child, and list it.
 - Batch Export stops with an error when two assets would write the same file, for example `SM_Crate_low` and `SM_crate_Lid_low`, or collections `Props/Old` and `Props_Old`. Before, the second file replaced the first and both were listed as exported. Rename one of them and export again.
 - Live Update is faster when you only move, rotate or scale an object. A move can't change what is wrong with a mesh, so only the object-level checks (scale, rotation, names) run again and the mesh results are kept. Before, every mesh check ran again after each move.
 - With Live Update off, the green highlight now follows an object you move. Before, it stayed behind at the old position until the next check.

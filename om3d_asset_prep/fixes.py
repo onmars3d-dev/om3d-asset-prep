@@ -166,12 +166,29 @@ def _flat(matrix):
     return min(x, y, z) < 1e-8 or abs(m.determinant()) < x * y * z * 1e-6
 
 
+def _skewed(matrix):
+    """True when location, rotation and scale can't express this matrix. That happens to a
+    rotated object under a parent with uneven scale."""
+    back = Matrix.LocRotScale(*matrix.decompose()).to_3x3()
+    m = matrix.to_3x3()
+    size = max(c.length for c in m.col)
+    return any(abs(back[i][j] - m[i][j]) > size * 1e-4 for i in range(3) for j in range(3))
+
+
 def _set_world_keep_children(obj, new_world):
     """Give obj a new world matrix without moving any of its children."""
+    old_world = obj.matrix_world.copy()
     kids = [(c, c.matrix_world.copy()) for c in obj.children]
     obj.matrix_world = new_world
+    undo = new_world.inverted_safe()
     for c, mw in kids:
-        c.matrix_world = mw
+        inverse = c.matrix_parent_inverse.copy()
+        if (c.parent_type in {"OBJECT", "ARMATURE"}
+                and _skewed((new_world @ inverse).inverted_safe() @ mw)):
+            # setting matrix_world would straighten the child; the parent inverse can hold a skew
+            c.matrix_parent_inverse = undo @ old_world @ inverse
+        else:
+            c.matrix_world = mw
 
 
 def _reparent_keep_world(obj, new_parent):
@@ -238,6 +255,10 @@ def _fix_hierarchy(objects, opt, rep):
             if e.constraints:
                 rep.skip("hierarchy", f"{e.name} (has constraints)")
                 continue
+            skewed = next((c for c in e.children if _skewed(c.matrix_world)), None)
+            if skewed is not None:
+                rep.skip("hierarchy", f"{e.name} (its uneven scale skews {skewed.name})")
+                continue
             n = len(e.children)
             rep.change("hierarchy", f"removed empty {e.name}, kept its {n} child(ren) in place")
             if not rep.dry_run:
@@ -247,6 +268,9 @@ def _fix_hierarchy(objects, opt, rep):
     if opt.flatten:
         for o in sorted([o for o in objects if _alive(o)], key=_depth, reverse=True):
             if o.parent is not None and not _linked(o):
+                if _skewed(o.matrix_world):
+                    rep.skip("hierarchy", f"{o.name} (skewed by the uneven scale of a parent)")
+                    continue
                 rep.change("hierarchy", f"unparented {o.name} from {o.parent.name}")
                 if not rep.dry_run:
                     _reparent_keep_world(o, None)
