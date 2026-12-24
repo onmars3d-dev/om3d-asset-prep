@@ -129,3 +129,26 @@ class ApplyLocation(PreviewTest):
         helpers.cube("SM_A_low", (3, 0, 0))
         self.check(["Transforms: SM_A_low: applied location", "Origins: SM_A_low: origin to bounds center"],
                    fix_transforms=True, fix_origin="BOUNDS")
+
+
+class OriginAfterACleanup(PreviewTest):
+    """Fix sets the origin after the mesh cleanup, so a loose vert that goes doesn't count."""
+
+    CLEANUP = "Mesh cleanup: SM_A_low: deleted 1 loose verts/edges"
+
+    def crate(self, x):
+        """A cube around x, with a loose vert at x = 2."""
+        obj = helpers.cube("SM_A_low")
+        for v in obj.data.vertices:
+            v.co.x += x
+        obj.data.vertices.add(1)
+        obj.data.vertices[-1].co = (2, 0, 0)
+
+    def test_the_origin_was_only_right_with_the_loose_vert(self):
+        self.crate(-1.5)
+        self.check([self.CLEANUP, "Origins: SM_A_low: origin to bounds center"],
+                   fix_loose=True, fix_origin="BOUNDS")
+
+    def test_the_origin_is_right_without_the_loose_vert(self):
+        self.crate(0)
+        self.check([self.CLEANUP], fix_loose=True, fix_origin="BOUNDS")

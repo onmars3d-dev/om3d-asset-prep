@@ -333,6 +333,7 @@ class _Layout:
         self.lost = turned_off.refresh(bpy.context)   # objects whose place can't be worked out
         self.removed = set()   # Preview: empties that would be gone
         self.noted = {}        # Preview: {object: (parent, parent inverse, basis, world matrix)}
+        self.verts = {}        # Preview: {mesh: its verts after the cleanup}
         self.kids = {}         # {parent: its children, as the keys of a dict}
         for o in bpy.data.objects:
             self.kids.setdefault(o.parent, {})[o] = None
@@ -588,6 +589,8 @@ def _fix_mesh(meshes, opt, rep, layout):
                         changed = True
             bm.verts.index_update()
             why = why or next((in_use[i] for i, v in held.items() if not v.is_valid or v.index != i), "")
+            if rep.dry_run and changed and not why and opt.origin != "KEEP":
+                layout.verts[me] = np.array([v.co for v in bm.verts]).reshape(-1, 3)
             return changed and not why and not rep.dry_run
 
         _edit_bmesh(me, work)
@@ -669,12 +672,13 @@ def _fix_origins(meshes, opt, rep, layout):
         if not _single_user_mesh(obj, rep, "origins"):
             continue
         me = obj.data
-        n = len(me.vertices)
-        if n == 0:
+        co = layout.verts.get(me)
+        if co is None:
+            co = np.empty(len(me.vertices) * 3, dtype=np.float64)
+            me.vertices.foreach_get("co", co)
+            co = co.reshape(-1, 3)
+        if not len(co):
             continue
-        co = np.empty(n * 3, dtype=np.float64)
-        me.vertices.foreach_get("co", co)
-        co = co.reshape(n, 3)
         mw = obj.matrix_world.copy()
         if flat(mw):
             rep.skip("origins", f"{obj.name} ({FLAT})")
