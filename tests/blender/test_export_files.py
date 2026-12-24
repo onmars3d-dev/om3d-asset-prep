@@ -29,6 +29,17 @@ class SameFile(helpers.SceneTest):
         helpers.cube("SM_crate_Lid_low", (3, 0, 0))
         self.check_stopped(self.export(dry_run=True), "Crate", "crate")
 
+    def test_a_low_and_high_suffix_that_differ_only_in_case_stop_the_export(self):
+        p = helpers.prefs()
+        for key, value in (("low_suffix", "lo"), ("high_suffix", "LO")):
+            setattr(p, key, value)
+            self.addCleanup(p.property_unset, key)
+        helpers.cube("SM_Box_lo")
+        helpers.cube("SM_Box_LO")
+        for dry_run in (True, False):
+            with self.subTest(dry_run=dry_run):
+                self.check_stopped(self.export("SUBSTANCE", dry_run=dry_run), "low", "high")
+
     def test_different_assets_still_export(self):
         helpers.cube("SM_Crate_low")
         helpers.cube("SM_Barrel_low", (3, 0, 0))

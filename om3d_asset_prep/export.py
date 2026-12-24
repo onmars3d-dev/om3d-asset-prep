@@ -245,15 +245,19 @@ def plan(context, objects, conv, s, scene_report=None):
 
 
 def _same_files(p):
-    """An error for every two assets that would write the same file. Upper and lower case
+    """An error for every two files that would land on the same path. Upper and lower case
     are the same name on Windows and Mac disks, so SM_Crate.fbx and SM_crate.fbx clash."""
-    owner = {}
+    taken = {}
     for job in p.assets:
         for f in job.files:
-            first = owner.setdefault(f.path.lower(), job.asset)
-            if first != job.asset:
-                p.errors.append(f"{first} and {job.asset} would write the same file "
-                                f"({os.path.basename(f.path)}). Rename one of them")
+            asset, kind = taken.setdefault(f.path.lower(), (job.asset, f.kind))
+            name = os.path.basename(f.path)
+            if asset != job.asset:
+                p.errors.append(f"{asset} and {job.asset} would write the same file ({name}). "
+                                "Rename one of them")
+            elif kind != f.kind:
+                p.errors.append(f"{asset}: the {kind} and {f.kind} would write the same file "
+                                f"({name}). Change a suffix in the add-on preferences")
 
 
 def _name_clashes(job):
