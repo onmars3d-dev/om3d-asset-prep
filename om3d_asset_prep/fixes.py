@@ -764,11 +764,14 @@ def _fix_names(objects, opt, rep):
             if _other_users(me) != 0 or me.name == name:
                 continue
             other = bpy.data.meshes.get(name)
-            if other is not None and other != me:
+            spare = other is not None and other.users == 0       # left over from a deleted object
+            if other is not None and other != me and not spare:
                 rep.skip("names", f"mesh data of {name} (a mesh called {name} already exists)")
                 continue
             rep.change("names", f"mesh data {me.name} -> {name}")
             if not rep.dry_run:
+                if spare:
+                    other.name = f"{name}_unused"
                 me.name = name
 
 

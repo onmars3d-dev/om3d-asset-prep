@@ -269,3 +269,36 @@ class LinkedNamePairs(helpers.SceneTest):
             labels = [c.kwargs["text"] for c in layout.label.call_args_list]
             self.assertIn("Bolt (linked, not renamed)", labels)
             self.assertNotIn("      was Bolt", labels)
+
+
+class MeshDataNames(RenameTest):
+    """Match Mesh Data Names when a mesh already has the name."""
+
+    def mesh_name(self, spare):
+        """Fix an object called SM_Crate_low whose mesh isn't, next to a spare mesh that is."""
+        spare.name = "SM_Crate_low"
+        obj = helpers.cube("Box")
+        obj.name = "SM_Crate_low"
+        lines = self.fix_only(fix_data_names=True)
+        return obj.data.name, lines
+
+    def test_a_mesh_nobody_uses_gives_up_its_name(self):
+        # what is left in the file after deleting an object, until it is saved and reopened
+        name, lines = self.mesh_name(bpy.data.meshes.new("left over"))
+        self.assertEqual(name, "SM_Crate_low")
+        self.assertNotIn("already exists", lines)
+
+    def test_a_kept_mesh_keeps_its_name(self):
+        spare = bpy.data.meshes.new("kept")
+        spare.use_fake_user = True
+        name, lines = self.mesh_name(spare)
+        self.assertEqual((name, spare.name), ("Box", "SM_Crate_low"))
+        self.assertIn("already exists", lines)
+
+    def test_the_mesh_of_an_object_out_of_scope_keeps_its_name(self):
+        other = helpers.cube("Lid", (3, 0, 0))
+        other.hide_set(True)
+        self.prep.scope = "VISIBLE"
+        name, lines = self.mesh_name(other.data)
+        self.assertEqual((name, other.data.name), ("Box", "SM_Crate_low"))
+        self.assertIn("already exists", lines)
