@@ -407,7 +407,7 @@ def _scale_issue(obj):
 def check_objects(objects, opt=None, geometry_out=None, progress=None):
     """Run every enabled check. Returns a plain dict, safe to json.dumps.
 
-    {"objects_checked": n, "meshes_checked": n, "checked": [mesh object names],
+    {"objects_checked": n, "meshes_checked": n,
      "issues": {key: {"label", "severity", "level",
                       "objects": {name: count}, "items": [names]}}}
     geometry_out, if given, is filled with {object name: {key: geometry}}.
@@ -522,7 +522,7 @@ def check_objects(objects, opt=None, geometry_out=None, progress=None):
                                              objects={}, items=unused)
 
     return {"objects_checked": len(objects), "meshes_checked": len(meshes),
-            "checked": [o.name for o in meshes], "issues": issues, "skipped": skipped}
+            "issues": issues, "skipped": skipped}
 
 
 SCENE_WIDE = {"empty_parent", "material_unused"}
@@ -587,8 +587,20 @@ def refresh_issue(report, key, objects, opt, geometry):
     return report
 
 
+def rename(report, geometry, new_names):
+    """Keep the results of objects that got another name. new_names: {old: new}"""
+    def moved(by_name):
+        return {new_names.get(n, n): found for n, found in by_name.items()}
+
+    for data in report["issues"].values():
+        data["objects"] = moved(data["objects"])
+    results = moved(geometry)
+    geometry.clear()
+    geometry.update(results)
+
+
 def forget(report, geometry, names):
-    """Drop objects (by name) from the report and the highlight, e.g. after a rename."""
+    """Drop objects (by name) from the report and the highlight, e.g. after they were deleted."""
     for data in report["issues"].values():
         for n in names:
             data["objects"].pop(n, None)

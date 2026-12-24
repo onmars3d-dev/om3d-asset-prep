@@ -12,6 +12,7 @@ from mathutils import Vector, kdtree
 
 from om3d_asset_prep import export
 from om3d_asset_prep import export_ops
+from om3d_asset_prep import live
 
 
 def prefs():
@@ -86,6 +87,14 @@ def empty_scene(test):
     bpy.ops.wm.read_homefile(use_factory_startup=True, use_empty=True)
     test.scene = bpy.context.scene
     test.prep = test.scene.om3d_scene_prep
+
+
+def forget_live():
+    """What Live has noted so far doesn't count."""
+    live._dirty.clear()
+    live._moved.clear()
+    if bpy.app.timers.is_registered(live._refresh):
+        bpy.app.timers.unregister(live._refresh)
 
 
 class SceneTest(unittest.TestCase):

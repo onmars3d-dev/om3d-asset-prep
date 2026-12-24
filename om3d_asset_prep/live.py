@@ -14,8 +14,9 @@ from . import scene_checks
 
 DELAY = 0.35
 
+# Both hold the names from the report, which stay the same while you rename objects.
 _dirty = set()   # objects whose mesh changed: every check runs again
-_moved = set()   # objects that only moved: the object-level checks run again
+_moved = set()   # objects that only moved, got another name or are gone: no mesh checks
 _last_change = [0.0]
 
 
@@ -25,24 +26,30 @@ def _on_depsgraph(scene, depsgraph):
     if (state is None or not state.has_run or not state.live_update
             or check_report.current(scene) is None):
         return
-    watched = check_report.watched(scene)
+    names = check_report.report_names(scene)
     hit = False
     meshes = set()
     for u in depsgraph.updates:
         idb = u.id.original if u.id else None
         if isinstance(idb, bpy.types.Object):
-            if idb.name in watched and u.is_updated_geometry:
-                _dirty.add(idb.name)
+            name = names.get(idb)
+            if name is not None and u.is_updated_geometry:
+                _dirty.add(name)
                 hit = True
-            elif idb.name in watched and u.is_updated_transform:
-                _moved.add(idb.name)
+            elif name is not None and (u.is_updated_transform or idb.name != name):
+                _moved.add(name)
                 hit = True
         elif isinstance(idb, bpy.types.Mesh) and u.is_updated_geometry:
             meshes.add(idb)
+        elif isinstance(idb, bpy.types.Scene) and u.is_updated_geometry:
+            here = set(scene.objects)   # objects came or went
+            gone = {name for obj, name in names.items() if obj not in here}
+            _moved.update(gone)
+            hit = hit or bool(gone)
     if meshes:  # one pass over the scene, however many meshes changed
         for obj in scene.objects:
-            if obj.type == "MESH" and obj.data in meshes and obj.name in watched:
-                _dirty.add(obj.name)
+            if obj.type == "MESH" and obj.data in meshes and obj in names:
+                _dirty.add(names[obj])
                 hit = True
     if hit:
         _last_change[0] = time.perf_counter()
@@ -66,12 +73,18 @@ def _refresh():
         _dirty.clear()
         _moved.clear()
         return None
-    objs = [scene.objects[n] for n in _dirty if n in scene.objects]
-    moved = [scene.objects[n] for n in _moved - _dirty if n in scene.objects]
+    if not _dirty and not _moved:
+        return None
+    names = check_report.report_names(scene)
+    objs, moved = [], []
+    for obj in scene.objects:
+        name = names.get(obj)
+        if name in _dirty:
+            objs.append(obj)
+        elif name in _moved:
+            moved.append(obj)
     _dirty.clear()
     _moved.clear()
-    if not objs and not moved:
-        return None
     try:
         check_report.refresh_objects(context, objs, moved)
     except Exception as exc:

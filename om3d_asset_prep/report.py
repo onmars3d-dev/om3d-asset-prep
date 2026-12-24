@@ -22,8 +22,14 @@ from . import turned_off
 
 SEP = "\n"
 
-_held = {"scene": None, "report": None, "geometry": {}, "outdated": set(), "ran_at": 0.0,
-         "scales": {}}   # {object name: scale of its mesh when it was checked}
+
+def _nothing():
+    return {"scene": None, "report": None, "geometry": {}, "outdated": set(),
+            "scales": {},   # {object name: scale of its mesh when it was checked}
+            "names": {}}    # {object: the name it has in all of these}, for the checked meshes
+
+
+_held = {**_nothing(), "ran_at": 0.0}
 
 
 # --------------------------------------------------------------------------
@@ -38,10 +44,15 @@ def current(scene):
     return _held["report"]
 
 
+def report_names(scene):
+    """{object: its name in the report} for the meshes the last check looked at. After a rename
+    that is the old name, until the next refresh."""
+    return _held["names"] if current(scene) else {}
+
+
 def watched(scene):
     """Names of the meshes the last check looked at (the ones Live keeps an eye on)."""
-    rep = current(scene)
-    return set(rep["checked"]) if rep else set()
+    return set(report_names(scene).values())
 
 
 def outdated(scene):
@@ -71,18 +82,18 @@ def run(context, scope=None):
     """Check the objects in scope (the panel's scope when None) and keep the result."""
     state = context.scene.om3d_scene_prep
     geometry = {}
+    objects = _scope_objects(context, scope or state.scope)
     wm = context.window_manager
     wm.progress_begin(0, 100)   # a percentage at the mouse pointer
     try:
-        rep = scene_checks.check_objects(
-            _scope_objects(context, scope or state.scope),
-            scene_checks.options_from_prefs(context), geometry_out=geometry,
-            progress=wm.progress_update)
+        rep = scene_checks.check_objects(objects, scene_checks.options_from_prefs(context),
+                                         geometry_out=geometry, progress=wm.progress_update)
     finally:
         wm.progress_end()
     _held.update(scene=context.scene.name, report=rep, geometry=geometry, outdated=set(),
-                 ran_at=time.perf_counter(), scales={})
-    _remember_scales(context.scene.objects[n] for n in rep["checked"])
+                 ran_at=time.perf_counter(), scales={},
+                 names={o: o.name for o in objects if o.type == "MESH"})
+    _remember_scales(objects)
     _publish(context, keep_time=False)
     return rep
 
@@ -96,6 +107,7 @@ def refresh_objects(context, objects, moved=()):
     rep = current(context.scene)
     if rep is None:
         return False
+    _follow_names(context.scene)
     opt = _quick_options(context)
     edited = {o.name for o in objects}
     objects = [*objects, *(o for o in moved if o.name not in edited and _rescaled(o))]
@@ -120,6 +132,7 @@ def refresh_issue(context, key):
     if rep is None:
         run(context)
         return
+    _follow_names(context.scene)
     scene_checks.refresh_issue(rep, key, _scope_objects(context),
                                scene_checks.options_from_prefs(context), _held["geometry"])
     _publish(context)
@@ -127,18 +140,19 @@ def refresh_issue(context, key):
 
 def after_fix(context, objects, old_names):
     """Bring the report up to date after a fix ran on `objects` (`old_names` are their names
-    from before the fix, in the same order). Renamed and deleted objects leave the report,
+    from before the fix, in the same order). Old names and deleted objects leave the report,
     the rest are re-checked, and so are the issues that depend on the whole scene."""
     rep = current(context.scene)
     if rep is None:
         run(context)
         return
+    _follow_names(context.scene)
     geometry = _held["geometry"]
     opt = _quick_options(context)
     alive = [o for o in objects if _alive(o)]
     gone = [old for old, o in zip(old_names, objects) if not _alive(o) or o.name != old]
     scene_checks.forget(rep, geometry, gone)
-    _held["outdated"].difference_update(old_names)
+    _held["outdated"].difference_update(old_names, [o.name for o in alive])
     meshes = [o for o in alive if o.type == "MESH"]
     if meshes:
         scene_checks.refresh_objects(rep, meshes, opt, geometry)
@@ -151,7 +165,7 @@ def after_fix(context, objects, old_names):
 def drop():
     """Forget the report and take the highlight away. The panel list is left alone:
     it belongs to the scene, and after an undo it is already the right one."""
-    _held.update(scene=None, report=None, geometry={}, outdated=set())
+    _held.update(_nothing())
     overlay.clear()
 
 
@@ -182,6 +196,21 @@ def _alive(obj):
         return obj.name is not None
     except ReferenceError:
         return False
+
+
+def _follow_names(scene):
+    """What was found stays with an object that got another name, and goes when it was deleted."""
+    here = set(scene.objects)
+    old = _held["names"]
+    gone = {name for o, name in old.items() if o not in here}
+    renamed = {name: o.name for o, name in old.items() if o in here and o.name != name}
+    if not gone and not renamed:
+        return
+    _held["names"] = {o: o.name for o in old if o in here}
+    scene_checks.forget(_held["report"], _held["geometry"], gone)
+    scene_checks.rename(_held["report"], _held["geometry"], renamed)
+    _held["outdated"] = {renamed.get(n, n) for n in _held["outdated"] - gone}
+    _held["scales"] = {renamed.get(n, n): s for n, s in _held["scales"].items() if n not in gone}
 
 
 def _remember_scales(objects):
@@ -258,4 +287,4 @@ def unregister():
     for handlers in (bpy.app.handlers.undo_post, bpy.app.handlers.redo_post):
         if _on_undo_redo in handlers:
             handlers.remove(_on_undo_redo)
-    _held.update(scene=None, report=None, geometry={}, outdated=set())
+    _held.update(_nothing())

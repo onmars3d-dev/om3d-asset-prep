@@ -23,21 +23,14 @@ def many_cubes(n, col=None):
         obj.location = (i % 50 * 2, i // 50 * 2, 0)
 
 
-def forget_live():
-    live._dirty.clear()
-    live._moved.clear()
-    if bpy.app.timers.is_registered(live._refresh):
-        bpy.app.timers.unregister(live._refresh)
-
-
 class LiveDuringFix(helpers.SceneTest):
     def setUp(self):
         super().setUp()
-        self.addCleanup(forget_live)
+        self.addCleanup(helpers.forget_live)
 
     def fix_time(self, live_on):
         helpers.empty_scene(self)
-        forget_live()
+        helpers.forget_live()
         many_cubes(500)
         for obj in self.scene.objects:
             obj.scale = (2, 2, 2)
@@ -61,7 +54,7 @@ class LiveDuringFix(helpers.SceneTest):
         report.run(bpy.context)
         late = helpers.add_object("SM_D_low", a.data)   # not part of the last check
         helpers.update()
-        forget_live()
+        helpers.forget_live()
         a.data.vertices[0].co.x += 1
         a.data.update_tag()
         helpers.update()
@@ -75,7 +68,7 @@ class LiveAfterAFullCheck(helpers.SceneTest):
 
     def setUp(self):
         super().setUp()
-        self.addCleanup(forget_live)
+        self.addCleanup(helpers.forget_live)
         self.addCleanup(setattr, live, "DELAY", live.DELAY)
         self.addCleanup(setattr, report, "refresh_objects", report.refresh_objects)
         live.DELAY = 0
@@ -302,7 +295,7 @@ class LiveOnDenseMeshes(helpers.SceneTest):
 
     def setUp(self):
         super().setUp()
-        self.addCleanup(forget_live)
+        self.addCleanup(helpers.forget_live)
         self.addCleanup(setattr, live, "DELAY", live.DELAY)
         live.DELAY = 0
         for key in helpers.prefs().bl_rna.properties.keys():
