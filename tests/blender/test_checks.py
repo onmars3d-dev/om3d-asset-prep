@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Scene Prep, Check Scene: what is listed and what isn't."""
+import bmesh
 import bpy
 
 import helpers
+from om3d_asset_prep import scene_checks
 
 
 class CheckTest(helpers.SceneTest):
@@ -12,6 +14,40 @@ class CheckTest(helpers.SceneTest):
         self.prep.scope = "ALL"
         bpy.ops.om3d.scene_prep_check()
         return {issue.key: issue.names.split("\n") for issue in self.prep.issues}
+
+
+class Progress(CheckTest):
+    """Check Scene shows a percentage at the mouse pointer. A dense mesh takes long on its own,
+    so the number has to move while one mesh is checked."""
+
+    def percentages(self):
+        seen = []
+        scene_checks.check_objects(list(self.scene.objects), progress=seen.append)
+        self.assertEqual(seen, sorted(set(seen)))   # only goes up, so at most 100 calls
+        self.assertEqual(seen[-1], 100)
+        return seen
+
+    def test_one_mesh(self):
+        helpers.cube("SM_A_low")
+        self.assertGreater(len(self.percentages()), 5)
+
+    def test_meshes_count_by_their_faces(self):
+        for i in range(20):
+            helpers.cube(f"SM_A_P{i:02d}_low", (i * 2, 0, 0))
+        helpers.bm_object("SM_B_high", lambda bm: bmesh.ops.create_grid(
+            bm, x_segments=30, y_segments=30, size=1))
+        # the 20 cubes have 120 of the 1020 faces
+        self.assertGreater(sum(p > 12 for p in self.percentages()), 5)
+
+    def test_instances_count_once(self):
+        first = helpers.cube("SM_A_P01_low")
+        for i in range(2, 6):
+            helpers.add_object(f"SM_A_P{i:02d}_low", first.data)
+        self.percentages()
+
+    def test_nothing_to_check(self):
+        helpers.add_object("Empty", None)
+        scene_checks.check_objects(list(self.scene.objects), progress=self.fail)
 
 
 class ListAfterFix(CheckTest):

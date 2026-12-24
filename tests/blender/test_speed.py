@@ -139,3 +139,59 @@ class OverlappingVerts(helpers.SceneTest):
         collapsed, listed = self.check_time(0)
         self.assertEqual((none, listed), (0, 61 * 61))
         self.assertLess(collapsed, full * 20)
+
+
+class LiveOnDenseMeshes(helpers.SceneTest):
+    """Reading a dense high after every sculpt stroke would freeze Blender for seconds."""
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(forget_live)
+        for key in helpers.prefs().bl_rna.properties.keys():
+            if key.startswith("use_"):   # one quick check is enough
+                setattr(helpers.prefs(), key, key == "use_loose_geometry")
+                self.addCleanup(setattr, helpers.prefs(), key, True)
+
+    def rows(self):
+        return {i.key: i.count for i in self.prep.issues}
+
+    def edit(self, side):
+        """A grid of side x side faces with a loose vert. Take the vert away, then let Live run.
+        Returns the object and how long Live took, as a share of a full check."""
+        def build(bm):
+            bmesh.ops.create_grid(bm, x_segments=side, y_segments=side, size=1)
+            bm.verts.new((2, 0, 0))
+
+        obj = helpers.bm_object("SM_A_high", build)
+        helpers.update()
+        start = time.perf_counter()
+        report.run(bpy.context)
+        full = time.perf_counter() - start
+        self.assertEqual(self.rows(), {"loose_geometry": 1})
+        bm = bmesh.new()
+        bm.from_mesh(obj.data)
+        bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+        bm.to_mesh(obj.data)
+        bm.free()
+        obj.scale.x = 2   # the checks that don't read the mesh go on
+        helpers.update()
+        self.assertEqual(live._dirty, {"SM_A_high"})
+        live._last_change[0] -= 1   # a moment later
+        start = time.perf_counter()
+        live._refresh()
+        return obj, (time.perf_counter() - start) / full
+
+    def test_above_the_limit_the_mesh_is_not_read(self):
+        helpers.prefs().use_scale_nonuniform = True
+        _obj, share = self.edit(245)   # 60,025 faces
+        self.assertEqual(self.rows(), {"scale_nonuniform": 1, "loose_geometry": 1})
+        self.assertLess(share, 0.2)
+        self.assertEqual(report.outdated(self.scene), {"SM_A_high"})
+        report.run(bpy.context)
+        self.assertEqual(self.rows(), {"scale_nonuniform": 1})
+        self.assertEqual(report.outdated(self.scene), set())
+
+    def test_below_the_limit_it_is(self):
+        self.edit(200)   # 40,000 faces
+        self.assertEqual(self.rows(), {})
+        self.assertEqual(report.outdated(self.scene), set())

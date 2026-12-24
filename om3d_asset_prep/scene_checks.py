@@ -114,6 +114,8 @@ OFF_BY_DEFAULT = {"open_edges"}
 # and keeps their last result until the next full Check Scene.
 HEAVY = {"uv_overlap", "overlapping_faces"}
 LIVE_HEAVY_LIMIT = 5000
+# With more faces than this, Live doesn't read the mesh at all: it takes seconds.
+LIVE_MESH_LIMIT = 50000
 
 # Not for Unreal collision meshes: they are never textured or baked.
 UV_CHECKS = {"uv_missing", "uv_multiple", "uv_overlap", "uv_flipped", "hard_no_seam"}
@@ -340,8 +342,9 @@ def _geometry(key, found, tri_map):
             "verts": [tuple(v.co) for v in involved]}
 
 
-def check_mesh(bm, opt, want_geometry=True):
-    """Element checks on one BMesh. Returns ({key: count}, {key: geometry}, skipped keys)."""
+def check_mesh(bm, opt, want_geometry=True, step=None):
+    """Element checks on one BMesh. Returns ({key: count}, {key: geometry}, skipped keys).
+    step, if given, is called after each check with the share of the checks that are done."""
     counts, geom, skipped = {}, {}, set()
     dense = opt.skip_heavy_over and len(bm.faces) > opt.skip_heavy_over
     opt = scaled_options(bm, opt)
@@ -355,7 +358,9 @@ def check_mesh(bm, opt, want_geometry=True):
             cache["tris"] = m
         return cache["tris"]
 
-    for key, fn in ELEMENT_CHECKS.items():
+    for i, (key, fn) in enumerate(ELEMENT_CHECKS.items()):
+        if step:
+            step(i / len(ELEMENT_CHECKS))
         if not opt.on(key):
             continue
         if dense and key in HEAVY:
@@ -400,13 +405,14 @@ def _scale_issue(obj):
     return None
 
 
-def check_objects(objects, opt=None, geometry_out=None):
+def check_objects(objects, opt=None, geometry_out=None, progress=None):
     """Run every enabled check. Returns a plain dict, safe to json.dumps.
 
     {"objects_checked": n, "meshes_checked": n, "checked": [mesh object names],
      "issues": {key: {"label", "severity", "level",
                       "objects": {name: count}, "items": [names]}}}
     geometry_out, if given, is filled with {object name: {key: geometry}}.
+    progress, if given, is called with how much is done, 1 to 100, each time that goes up.
     """
     opt = opt or Options()
     conv = opt.convention
@@ -422,6 +428,15 @@ def check_objects(objects, opt=None, geometry_out=None):
     need_mesh = any(opt.on(k) for k in ELEMENT_CHECKS)
     enabled = frozenset(CHECK_INFO if opt.enabled is None else opt.enabled)
     collision_opt = replace(opt, enabled=enabled - UV_CHECKS)
+    all_faces = sum(len(me.polygons) for me in {o.data for o in meshes}) or 1
+    faces_done = percent = 0
+
+    def step(share):
+        nonlocal percent
+        now = min(100, int(100 * (faces_done + share * len(me.polygons)) / all_faces))
+        if progress and now > percent:
+            percent = now
+            progress(percent)
 
     for obj in meshes:
         name = obj.name
@@ -474,10 +489,12 @@ def check_objects(objects, opt=None, geometry_out=None):
             bm, owned = read_bmesh(obj)
             try:
                 mesh_cache[cached] = check_mesh(bm, mesh_options(obj, own),
-                                                geometry_out is not None)
+                                                geometry_out is not None, step)
             finally:
                 if owned:
                     bm.free()
+            step(1)
+            faces_done += len(me.polygons)
         counts, geom, skip = mesh_cache[cached]
         if skip:
             skipped[name] = sorted(skip)

@@ -20,7 +20,7 @@ from . import scene_checks
 
 SEP = "\n"
 
-_held = {"scene": None, "report": None, "geometry": {}}
+_held = {"scene": None, "report": None, "geometry": {}, "outdated": set()}
 
 
 # --------------------------------------------------------------------------
@@ -41,6 +41,11 @@ def watched(scene):
     return set(rep["checked"]) if rep else set()
 
 
+def outdated(scene):
+    """Names of dense meshes that changed since they were checked, so their results are old."""
+    return set(_held["outdated"]) if current(scene) else set()
+
+
 def issue_rows(item):
     """[(object name, count)] for one issue in the panel list."""
     if not item.names:
@@ -58,24 +63,36 @@ def run(context, scope=None):
     """Check the objects in scope (the panel's scope when None) and keep the result."""
     state = context.scene.om3d_scene_prep
     geometry = {}
-    rep = scene_checks.check_objects(scene_checks.gather_objects(context, scope or state.scope),
-                                     scene_checks.options_from_prefs(context), geometry_out=geometry)
-    _held.update(scene=context.scene.name, report=rep, geometry=geometry)
+    wm = context.window_manager
+    wm.progress_begin(0, 100)   # a percentage at the mouse pointer
+    try:
+        rep = scene_checks.check_objects(
+            scene_checks.gather_objects(context, scope or state.scope),
+            scene_checks.options_from_prefs(context), geometry_out=geometry,
+            progress=wm.progress_update)
+    finally:
+        wm.progress_end()
+    _held.update(scene=context.scene.name, report=rep, geometry=geometry, outdated=set())
     _publish(context, keep_time=False)
     return rep
 
 
 def refresh_objects(context, objects, moved=()):
     """Re-check a few objects after an edit. Dense meshes skip the two slow checks and keep
-    their last result. `moved` are objects that were only moved, rotated or scaled: their
-    meshes can't have changed, so only the object-level checks run again for them.
+    their last result, very dense ones skip every mesh check (see outdated()). `moved` are
+    objects that were only moved, rotated or scaled: their meshes can't have changed, so only
+    the object-level checks run again for them.
     Returns False, and does nothing, when there is no report to update."""
     rep = current(context.scene)
     if rep is None:
         return False
     opt = _quick_options(context)
     edited = {o.name for o in objects}
-    moved = [o for o in moved if o.name not in edited]
+    dense = [o for o in objects if o.type == "MESH"
+             and len(o.data.polygons) > scene_checks.LIVE_MESH_LIMIT]
+    _held["outdated"].update(o.name for o in dense)
+    objects = [o for o in objects if o not in dense]
+    moved = [o for o in moved if o.name not in edited] + dense
     if objects:
         scene_checks.refresh_objects(rep, objects, opt, _held["geometry"])
     if moved:
@@ -108,6 +125,7 @@ def after_fix(context, objects, old_names):
     alive = [o for o in objects if _alive(o)]
     gone = [old for old, o in zip(old_names, objects) if not _alive(o) or o.name != old]
     scene_checks.forget(rep, geometry, gone)
+    _held["outdated"].difference_update(old_names)
     meshes = [o for o in alive if o.type == "MESH"]
     if meshes:
         scene_checks.refresh_objects(rep, meshes, opt, geometry)
@@ -119,7 +137,7 @@ def after_fix(context, objects, old_names):
 def drop():
     """Forget the report and take the highlight away. The panel list is left alone:
     it belongs to the scene, and after an undo it is already the right one."""
-    _held.update(scene=None, report=None, geometry={})
+    _held.update(scene=None, report=None, geometry={}, outdated=set())
     overlay.clear()
 
 
@@ -214,4 +232,4 @@ def unregister():
     for handlers in (bpy.app.handlers.undo_post, bpy.app.handlers.redo_post):
         if _on_undo_redo in handlers:
             handlers.remove(_on_undo_redo)
-    _held.update(scene=None, report=None, geometry={})
+    _held.update(scene=None, report=None, geometry={}, outdated=set())

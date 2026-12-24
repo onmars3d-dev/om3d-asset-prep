@@ -93,6 +93,7 @@ Every button is a regular Blender operator (`om3d.scene_prep_check`, `om3d.scene
 
 - Name Pairs matches by position. When two lows are nested inside each other a high can sit almost equally close to both. Those matches are flagged so you can check them.
 - Overlapping UVs and overlapping faces are the slowest checks. Live mode skips them on meshes over 5000 faces and keeps the last result. Use the refresh icon to re-check.
+- On meshes over 50,000 faces Live only follows scale, rotation, names and materials. The mesh issues stay as they were, and a line in the panel tells you to run Check Scene again.
 - FBX is the only export format for now.
 
 ## About this tool

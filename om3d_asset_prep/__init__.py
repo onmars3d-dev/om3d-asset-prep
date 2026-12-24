@@ -184,8 +184,9 @@ class OM3D_AP_ScenePrepState(bpy.types.PropertyGroup):
         description="Highlight problem verts, edges and faces in the viewport")
     live_update: bpy.props.BoolProperty(
         name="Live", default=True,
-        description="Re-check objects you edit, a moment after you stop "
-                    "(paused while Retopo Draw is running)")
+        description="Re-check objects you edit, a moment after you stop (paused while Retopo "
+                    "Draw is running). On meshes over 50,000 faces only scale, rotation and "
+                    "names are checked: run Check Scene for the rest")
     show_legend: bpy.props.BoolProperty(name="Legend", default=False)
     mode: bpy.props.EnumProperty(
         name="Mode",
@@ -421,6 +422,8 @@ class OM3D_PT_scene_prep(bpy.types.Panel):
         if state.show_overlay and not overlay.has_geometry() and any(
                 i.level == "ELEMENT" for i in state.issues):
             layout.label(text="Run Check Scene to show the highlight", icon="INFO")
+        if check_report.outdated(context.scene):
+            layout.label(text="Dense mesh changed: run Check Scene again", icon="INFO")
 
         legend = layout.column(align=True)
         legend.prop(state, "show_legend", emboss=False,
