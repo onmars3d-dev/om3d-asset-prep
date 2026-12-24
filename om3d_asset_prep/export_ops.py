@@ -202,7 +202,7 @@ class OM3D_OT_export_batch(bpy.types.Operator):
     """Export one FBX per asset with the chosen preset"""
     bl_idname = "om3d.export_batch"
     bl_label = "Export"
-    bl_options = {"REGISTER"}
+    bl_options = {"UNDO"}         # its report is kept in the scene
 
     dry_run: bpy.props.BoolProperty(name="Dry Run", default=False, options={"SKIP_SAVE"})
 
@@ -243,6 +243,7 @@ class OM3D_OT_export_clear(bpy.types.Operator):
     """Clear the export results list"""
     bl_idname = "om3d.export_clear"
     bl_label = "Clear Results"
+    bl_options = {"UNDO"}
 
     def execute(self, context):
         st = context.scene.om3d_export

@@ -238,7 +238,7 @@ class OM3D_OT_bake_clear(bpy.types.Operator):
     plus the low/high collection pickers. Nothing in the scene changes"""
     bl_idname = "om3d.bake_clear"
     bl_label = "Reset Bake Prep"
-    bl_options = {"REGISTER"}
+    bl_options = {"REGISTER", "UNDO"}
 
     def execute(self, context):
         clear_results(context.scene.om3d_bake_prep, settings=True)
@@ -249,7 +249,7 @@ class OM3D_OT_bake_name_preview(bpy.types.Operator):
     """Match each high to the low it sits on and list the new names. Nothing is renamed"""
     bl_idname = "om3d.bake_name_preview"
     bl_label = "Preview Names"
-    bl_options = {"REGISTER"}
+    bl_options = {"REGISTER", "UNDO"}
 
     def execute(self, context):
         state = context.scene.om3d_bake_prep
@@ -306,7 +306,7 @@ class OM3D_OT_bake_pair(bpy.types.Operator):
     """Match _low and _high objects by name and check each pair"""
     bl_idname = "om3d.bake_pair"
     bl_label = "Find Pairs"
-    bl_options = {"REGISTER"}
+    bl_options = {"REGISTER", "UNDO"}
 
     def execute(self, context):
         if scene_checks.wait_for_retopo_draw(self):
@@ -468,7 +468,7 @@ class OM3D_OT_bake_export(bpy.types.Operator):
     """Export each asset's paired lows and highs for baking"""
     bl_idname = "om3d.bake_export"
     bl_label = "Export for Baking"
-    bl_options = {"REGISTER"}
+    bl_options = {"UNDO"}         # its report is kept in the scene
 
     target: bpy.props.EnumProperty(items=[
         ("MARMOSET", "Marmoset Toolbag", "One low and one high FBX per asset, names kept "

@@ -41,7 +41,7 @@ class OM3D_OT_scene_prep_check(bpy.types.Operator):
     """Check the scene for prep problems. Reports only, nothing is changed"""
     bl_idname = "om3d.scene_prep_check"
     bl_label = "Check Scene"
-    bl_options = {"REGISTER"}
+    bl_options = {"REGISTER", "UNDO"}
 
     scope: bpy.props.EnumProperty(
         name="Scope",
@@ -190,7 +190,7 @@ class OM3D_OT_scene_prep_clear(bpy.types.Operator):
     """Clear the Scene Prep report and the viewport highlight"""
     bl_idname = "om3d.scene_prep_clear"
     bl_label = "Clear Report"
-    bl_options = {"REGISTER"}
+    bl_options = {"REGISTER", "UNDO"}
 
     full: bpy.props.BoolProperty(default=False, options={"SKIP_SAVE"})
 
@@ -332,7 +332,7 @@ class OM3D_OT_scene_prep_refresh_issue(bpy.types.Operator):
     """Re-check just this issue, without running the whole scene check"""
     bl_idname = "om3d.scene_prep_refresh_issue"
     bl_label = "Refresh Issue"
-    bl_options = {"REGISTER"}
+    bl_options = {"REGISTER", "UNDO"}
 
     key: bpy.props.StringProperty()
 
