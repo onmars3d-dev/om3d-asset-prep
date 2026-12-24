@@ -182,6 +182,121 @@ class OverlappingVerts(helpers.SceneTest):
         self.assertLess(collapsed, full * 20)
 
 
+class OverlapCounts(helpers.SceneTest):
+    """Counting overlapping UVs is the slow part of the pair check, about a second for a low
+    with 25,000 faces. Bake Prep buttons that don't change UVs use the numbers they have."""
+
+    def setUp(self):
+        super().setUp()
+        self.counted = []
+        real = mesh_checks.uv_overlap
+        self.addCleanup(setattr, mesh_checks, "uv_overlap", real)
+
+        def counting(bm):
+            self.counted.append(bm)
+            return real(bm)
+
+        mesh_checks.uv_overlap = counting
+        self.lows = {}
+        for part, x in (("Body", 0), ("Lid", 3)):
+            low = self.lows[part] = helpers.cube(f"SM_Gun_{part}_low", (x, 0, 0))
+            self.place_uvs(low.data, together=2 if part == "Body" else 1)
+            helpers.cube(f"SM_Gun_{part}_high", (x, 0, 0), 1.05)
+        self.scene.om3d_export.root = self.folder
+        helpers.update()
+
+    def place_uvs(self, me, together):
+        """Each face gets its own square of the UV space, except the first few, which share one."""
+        for face in me.polygons:
+            x = 0 if face.index < together else face.index
+            for i, (u, v) in zip(face.loop_indices, ((0, 0), (1, 0), (1, 1), (0, 1))):
+                me.uv_layers.active.uv[i].vector = ((x + u * 0.9) / 8, v / 8)
+
+    def press(self, button, **settings):
+        """Press a Bake Prep button. Returns for how many lows it counted."""
+        self.counted.clear()
+        getattr(bpy.ops.om3d, button)(**settings)
+        return len(self.counted)
+
+    def overlaps(self):
+        """(Body, Lid) as the panel lists them."""
+        found = {p.base: p.problems for p in self.scene.om3d_bake_prep.pairs}
+        out = []
+        for part in ("Body", "Lid"):
+            text = found[f"SM_Gun_{part}"]
+            out.append(int(text.split(": ")[1].split()[0]) if text else 0)
+        return tuple(out)
+
+    def test_buttons_that_leave_the_uvs_alone_use_the_counts_from_find_pairs(self):
+        self.assertEqual((self.press("bake_pair"), self.overlaps()), (2, (2, 0)))
+        for button in ("bake_explode", "bake_reset", "bake_groups"):
+            self.assertEqual((button, self.press(button), self.overlaps()), (button, 0, (2, 0)))
+        for expected in ((0, 0), (2, 0)):   # ticked, then unticked
+            count = self.press("bake_mark_stacked", name="SM_Gun_Body_low")
+            self.assertEqual((count, self.overlaps()), (0, expected))
+
+    def test_a_low_that_changed_is_counted_again(self):
+        me = self.lows["Lid"].data
+        corners = me.polygons[5].loop_indices
+
+        def move_uvs():
+            self.place_uvs(me, together=3)
+
+        def give_one_face_its_own_material():
+            me.polygons[0].material_index = 1
+
+        def use_another_uv_map():
+            me.uv_layers.active = me.uv_layers.new(name="Second")
+            self.place_uvs(me, together=4)
+
+        def pull_a_uv_corner_in():
+            me.uv_layers.active.uv[corners[2]].vector = (5.2 / 8, 0.2 / 8)
+
+        def push_the_next_corner_in():   # in 3D: the face now splits along its other diagonal
+            a, b, c, d = (me.vertices[me.loops[i].vertex_index] for i in corners)
+            middle = (a.co + c.co) / 2
+            b.co = middle + (d.co - middle) * 0.2
+
+        self.press("bake_pair")
+        for change, expected in ((move_uvs, 3), (give_one_face_its_own_material, 2),
+                                 (use_another_uv_map, 3), (pull_a_uv_corner_in, 3),
+                                 (push_the_next_corner_in, 4)):
+            change()
+            with self.subTest(change.__name__):
+                self.assertEqual((self.press("bake_reset"), self.overlaps()), (1, (2, expected)))
+                self.assertEqual((self.press("bake_reset"), self.overlaps()), (0, (2, expected)))
+
+    def test_a_low_in_edit_mode_is_counted_as_it_is_there(self):
+        self.press("bake_pair")
+        lid = self.lows["Lid"]
+        bpy.context.view_layer.objects.active = lid
+        bpy.ops.object.mode_set(mode="EDIT")
+        bm = bmesh.from_edit_mesh(lid.data)
+        uv = bm.loops.layers.uv.active
+        bm.faces.ensure_lookup_table()
+        for a, b in zip(bm.faces[0].loops, bm.faces[1].loops):
+            b[uv].uv = a[uv].uv
+        bmesh.update_edit_mesh(lid.data)
+        self.assertEqual((self.press("bake_reset"), self.overlaps()), (1, (2, 2)))
+        bpy.ops.object.mode_set(mode="OBJECT")
+        self.assertEqual(self.overlaps(), (2, 2))
+
+    def test_find_pairs_and_exports_always_count(self):
+        for _ in range(2):
+            self.assertEqual(self.press("bake_pair"), 2)
+        self.assertEqual(self.press("bake_export", target="MARMOSET", dry_run=True), 2)
+        self.assertEqual(self.press("bake_export", target="MARMOSET"), 2)
+        self.assertEqual(self.files(), ["Gun/SM_Gun_high.fbx", "Gun/SM_Gun_low.fbx"])
+
+    def test_a_low_with_uv_maps_but_none_active(self):
+        me = self.lows["Body"].data
+        me.uv_layers.active = me.uv_layers.new(name="Second")
+        me.attributes.remove(me.attributes["Second"])   # leaves none active, except in 4.5
+        for button in ("bake_pair", "bake_reset"):
+            self.press(button)
+            self.assertEqual(len(self.scene.om3d_bake_prep.pairs), 2)
+
+
 class LiveOnDenseMeshes(helpers.SceneTest):
     """Reading a dense high after every sculpt stroke would freeze Blender for seconds."""
 

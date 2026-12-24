@@ -41,6 +41,7 @@
 - Live no longer reads meshes over 50,000 faces after every edit. With a dense high in the scene, each sculpt stroke froze Blender for seconds. Scale, rotation, names and materials are still followed; the mesh issues stay as they were, and a line in the panel tells you to run Check Scene again.
 - Check Scene shows a percentage at the mouse pointer while it works.
 - After Fix and Check Scene, Live no longer checks the changed objects a second time.
+- Explode, Reset, Make Bake Groups and Stacked on Purpose only count overlapping UVs on lows that changed since the last count. With 100,000 faces in the lows, every click took 2.5 to 4 seconds. Find Pairs and Export for Baking always count again.
 - Live Update is faster when you only move, rotate or scale an object. A move can't change what is wrong with a mesh, so only the object-level checks (scale, rotation, names) run again and the mesh results are kept. Before, every mesh check ran again after each move.
 - With Live Update off, the green highlight now follows an object you move. Before, it stayed behind at the old position until the next check.
 - The Fix confirm dialogs say what they will change: "Fix 214 visible objects?", "Triangulate n-gons on 3 objects?".

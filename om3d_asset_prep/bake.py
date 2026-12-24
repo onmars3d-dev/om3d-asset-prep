@@ -6,6 +6,7 @@ Pairing keys off the naming convention Scene Prep enforces:
     SM_<Asset>_<Part>_low   pairs with   SM_<Asset>_<Part>_high[_<Tag>]
 so one low can have several highs (_high, _high_bolts, _high_trim).
 """
+import hashlib
 from dataclasses import dataclass, field
 
 import bpy
@@ -126,6 +127,45 @@ def _rot_scale(obj):
     return rot, scale
 
 
+# Overlapping UV faces by mesh content, from earlier checks. Counting takes about a second for
+# a low with 25,000 faces. Seeing that the mesh is still the same takes a hundredth of that.
+overlap_counts = {}
+
+
+def _uv_content(me):
+    """A fingerprint of all that the overlap count depends on: the active UV map, the faces and
+    their materials. None when no UV map is active."""
+    uv = me.uv_layers.active
+    if uv is None:
+        return None
+    out = hashlib.blake2b(digest_size=16)
+    for items, prop, size, kind in ((uv.uv, "vector", 2, np.float32),
+                                    (me.vertices, "co", 3, np.float32),
+                                    (me.loops, "vertex_index", 1, np.int32),
+                                    (me.polygons, "loop_total", 1, np.int32),
+                                    (me.polygons, "material_index", 1, np.int32)):
+        values = np.empty(len(items) * size, kind)
+        items.foreach_get(prop, values)
+        out.update(values)
+    return out.digest()
+
+
+def _overlaps(low):
+    """How many faces of a low have overlapping UVs."""
+    # in Edit Mode the mesh data is older than what you see, so there it always counts
+    content = None if low.mode == "EDIT" else _uv_content(low.data)
+    if content in overlap_counts:
+        return overlap_counts[content]
+    bm = mesh_checks_bmesh(low)
+    try:
+        n = len(mesh_checks.uv_overlap(bm).get("faces", ()))
+    finally:
+        bm.free()
+    if content is not None:
+        overlap_counts[content] = n
+    return n
+
+
 def check_pair(pair):
     """Short problem strings for one pair (empty list = ready to bake)."""
     out = []
@@ -134,11 +174,7 @@ def check_pair(pair):
         if not me.uv_layers:
             out.append(f"{low.name}: no UV map")
         elif not low.get(STACKED_PROP):
-            bm = mesh_checks_bmesh(low)
-            try:
-                n = len(mesh_checks.uv_overlap(bm).get("faces", ()))
-            finally:
-                bm.free()
+            n = _overlaps(low)
             if n:
                 out.append(f"{low.name}: {n} overlapping UV faces")
     lb = world_bounds(pair.lows)

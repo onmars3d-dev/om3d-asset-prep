@@ -115,9 +115,12 @@ def store_pairs(state, res):
     state.last_run = time.strftime("%H:%M:%S")
 
 
-def run_pairing(context, check=True):
+def run_pairing(context, check=True, recount=False):
     """Pair the objects in scope and list the result in the panel. check=False skips the
-    per-pair checks (the slow part); only for a caller that pairs again before it returns."""
+    per-pair checks (the slow part); only for a caller that pairs again before it returns.
+    recount=True counts overlapping UVs again, even on lows that didn't change."""
+    if recount:
+        bake.overlap_counts.clear()
     state = context.scene.om3d_bake_prep
     objs = scene_checks.gather_objects(context, state.scope)
     turned_off.refresh(context)
@@ -308,7 +311,7 @@ class OM3D_OT_bake_pair(bpy.types.Operator):
     def execute(self, context):
         if scene_checks.wait_for_retopo_draw(self):
             return {"CANCELLED"}
-        res = run_pairing(context)
+        res = run_pairing(context, recount=True)
         bad = sum(1 for p in res.pairs if p.problems)
         self.report({"INFO"}, f"{len(res.pairs)} pairs ({bad} with problems), "
                               f"{sum(len(p.lows) for p in res.lone_lows)} lows and "
@@ -485,7 +488,7 @@ class OM3D_OT_bake_export(bpy.types.Operator):
         if not self.dry_run and scene_checks.wait_for_retopo_draw(self):
             return {"CANCELLED"}
         state = context.scene.om3d_bake_prep
-        res = run_pairing(context)
+        res = run_pairing(context, recount=True)
         if not res.pairs:
             self.report({"WARNING"}, "No pairs to export")
             return {"CANCELLED"}
