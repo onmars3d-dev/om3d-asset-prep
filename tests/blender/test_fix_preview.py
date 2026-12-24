@@ -2,6 +2,7 @@
 """Preview lists what Fix will do, line by line, also when one fix decides what the next one
 finds. And it changes nothing."""
 import bpy
+from mathutils import Euler, Matrix, Vector
 
 import helpers
 
@@ -165,3 +166,59 @@ class Origins(PreviewTest):
                 self.check(["Origins: SM_A_low: origin to bottom center"], fix_origin="BOTTOM")
                 bpy.ops.om3d.scene_prep_fix(dry_run=True)
                 self.assertEqual(self.prep.fix_summary, "Nothing to change")
+
+
+class WorldOriginOfAChild(PreviewTest):
+    """The origin of a child can only be as exact as its own location, and that starts from its
+    parent, or from where the parent was with Ctrl+P. What rounding leaves is not an origin to
+    fix: Fix would list it on every run, and push the mesh a little each time."""
+
+    LINE = "Origins: SM_Lid_low: origin to world origin"
+
+    def lid(self, loc):
+        return helpers.cube("SM_Lid_low", loc, size=0.6)
+
+    def assertSettled(self, lid, expected, **settings):
+        self.check(expected, fix_origin="WORLD", **settings)
+        before = helpers.world_verts(lid)
+        bpy.ops.om3d.scene_prep_fix(dry_run=True)
+        self.assertEqual(self.prep.fix_summary, "Nothing to change")
+        for _run in range(10):
+            bpy.ops.om3d.scene_prep_fix()
+        self.assertEqual(helpers.max_move(before, helpers.world_verts(lid)), 0)
+        self.assertLess(lid.matrix_world.translation.length, 1e-4)
+
+    def test_of_a_mesh_in_centimetres(self):
+        body = helpers.cube("SM_Body_low", (-4.5, 5.8, -1.5), size=100)
+        body.scale, body.rotation_euler = (0.01, 0.01, 0.01), (0.7, 0, 0)
+        self.assertSettled(helpers.ctrl_p(self.lid((3, 1, 7)), body),
+                           ["Transforms: SM_Body_low: applied rotation and scale",
+                            "Origins: SM_Body_low: origin to world origin", self.LINE],
+                           fix_transforms=True)
+
+    def test_of_a_group_that_is_far_away(self):
+        group = self.empty("Level", rotation=(0.1, 0.2, 0.4))
+        group.location = (210, -150, 4)
+        lid = self.parent(self.lid((0, 0, 0)), group)
+        helpers.update()
+        lid.matrix_world = Matrix.Translation((0.5, -0.3, 0.2))
+        self.assertSettled(lid, [self.LINE])
+        lid.location.x += 0.001   # a millimetre is not rounding
+        helpers.update()
+        self.check([self.LINE], fix_origin="WORLD")
+
+    def test_of_a_group_that_was_far_away(self):
+        group = self.empty("Set", rotation=(0.1, 0.2, 0.4))
+        group.location = (210, -150, 4)
+        lid = helpers.ctrl_p(self.lid((210.5, -150.3, 4.2)), group)
+        group.location = (0, 0, 0)
+        self.assertSettled(lid, [self.LINE])
+
+    def test_as_0_7_1_left_it(self):
+        """That version applied the 0.01 of the body and left the parent inverse that makes up for
+        it, so the lid really has a scale of 100, and a mesh 100 times too small."""
+        lid = self.parent(helpers.cube("SM_Lid_low", size=0.006), helpers.cube("SM_Body_low"))
+        inverse = Matrix.LocRotScale((-4.5, 5.8, -1.5), Euler((0.7, 0, 0)), (0.01, 0.01, 0.01)).inverted()
+        lid.matrix_parent_inverse = inverse
+        lid.location = inverse.inverted() @ Vector((3, 1, 7))
+        self.assertSettled(lid, [self.LINE])
