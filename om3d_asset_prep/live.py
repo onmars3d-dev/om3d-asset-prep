@@ -5,6 +5,7 @@ Only objects from the last check are watched. Paused while Retopo Draw runs,
 since reading an edit mesh from Python would disturb its held BMesh.
 """
 import time
+from contextlib import contextmanager
 
 import bpy
 from bpy.app.handlers import persistent
@@ -18,12 +19,24 @@ DELAY = 0.35
 _dirty = set()   # objects whose mesh changed: every check runs again
 _moved = set()   # objects that only moved, got another name or are gone: no mesh checks
 _last_change = [0.0]
+_paused = [False]
+
+
+@contextmanager
+def paused():
+    """Nothing in here counts as an edit. For the exports: their copies carry the names of the
+    objects they stand for, so every exported object would look changed."""
+    _paused[0] = True
+    try:
+        yield
+    finally:
+        _paused[0] = False
 
 
 @persistent
 def _on_depsgraph(scene, depsgraph):
     state = getattr(scene, "om3d_scene_prep", None)
-    if (state is None or not state.has_run or not state.live_update
+    if (_paused[0] or state is None or not state.has_run or not state.live_update
             or check_report.current(scene) is None):
         return
     names = check_report.report_names(scene)

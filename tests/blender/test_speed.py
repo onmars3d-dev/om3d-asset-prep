@@ -94,6 +94,21 @@ class LiveAfterAFullCheck(helpers.SceneTest):
         bpy.ops.om3d.scene_prep_check()
         self.assertEqual(self.checked_by_live(), [])
 
+    def test_after_an_export(self):
+        """It works on copies, and gives the objects their names and the selection back."""
+        self.obj.scale = (1, 1, 1)
+        helpers.cube("SM_A_high")
+        helpers.update()
+        bpy.ops.om3d.scene_prep_check()
+        for preset in ("UNREAL", "SUBSTANCE"):
+            self.export(preset)
+            self.assertEqual(self.checked_by_live(), [], preset)
+        bpy.ops.om3d.bake_pair()
+        self.scene.om3d_export.root = self.folder
+        bpy.ops.om3d.bake_export(target="MARMOSET")
+        helpers.update()
+        self.assertEqual(self.checked_by_live(), [])
+
     def test_an_edit_after_that_is_checked(self):
         self.fix_only(fix_transforms=True)
         self.obj.data.update_tag()

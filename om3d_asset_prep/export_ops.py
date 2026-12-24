@@ -7,6 +7,7 @@ import time
 import bpy
 
 from . import export
+from . import live
 from . import report as check_report
 from . import scene_checks
 
@@ -110,7 +111,11 @@ def do_export(context, objects, s, dry_run, op=None, left_out=()):
             op.report({"WARNING"}, "Nothing to export")
         lines = [f"SKIP {n}: {why}" for n, why in p.skipped[:40]]
         return ["ERR Nothing to export"] + lines, False
-    results = [] if dry_run else export.run(context, p, s)
+    results = []
+    if not dry_run:
+        with live.paused():
+            results = export.run(context, p, s)
+            context.view_layer.update()
     res = {r[0]: r for r in results}
 
     def rel(path):
