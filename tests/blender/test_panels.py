@@ -78,6 +78,12 @@ class Panels(helpers.SceneTest):
         self.scene.om3d_export.root = self.folder
         helpers.update()
 
+    def assertWrapped(self, text, texts):
+        """Blender cuts the middle out of a label that is wider than the sidebar. This text needs
+        more than one line at its normal width, and all of it is there."""
+        self.assertIn(text, " ".join(texts))
+        self.assertFalse([t for t in texts if text in t])
+
     def test_the_header_and_the_preferences(self):
         self.assertTrue(self.draw("OM3D_PT_asset_prep"))
         prefs, texts = helpers.prefs(), []
@@ -97,11 +103,21 @@ class Panels(helpers.SceneTest):
         texts = self.draw("OM3D_PT_scene_prep")
         for text in ("N-gons", "Triangulate n-gons", "SM_Box_Body_low", "Unused"):
             self.assertIn(text, texts)
+        self.assertWrapped("Fix this issue (open it to see the button)", texts)
         self.prep.mode, self.prep.fix_rename = "FIX", True
         for dry_run in (True, False):
             bpy.ops.om3d.scene_prep_fix(dry_run=dry_run)
             texts = self.draw("OM3D_PT_scene_prep")
             self.assertTrue(any(t.startswith("Preview " if dry_run else "Fixed ") for t in texts))
+        self.assertWrapped("Fix changes the scene. Ctrl+Z undoes it.", texts)
+
+    def test_a_long_line_in_the_fix_list(self):
+        group = helpers.add_object("group1", None)
+        for i in range(2):
+            helpers.cube(f"SM_Box_P{i}_low", (i * 3, 0, 0)).parent = group
+        self.prep.mode = "FIX"
+        self.fix_only(fix_empty_parents=True)
+        self.assertWrapped("removed empty group1, kept its 2 child(ren) in place", self.draw("OM3D_PT_scene_prep"))
 
     def test_scene_prep_says_when_a_dense_mesh_changed(self):
         self.build()
@@ -126,9 +142,9 @@ class Panels(helpers.SceneTest):
             pair.expanded = True
         bpy.ops.om3d.bake_export(target="MARMOSET", dry_run=True)
         texts = self.draw("OM3D_PT_bake_prep")
-        for text in ("Unmatched: 1 low, 0 high", "Not named for baking: 1", "pCube3",
-                     "High doesn't overlap the low (moved or exploded apart?)"):
+        for text in ("Unmatched: 1 low, 0 high", "Not named for baking: 1", "pCube3"):
             self.assertIn(text, texts)
+        self.assertWrapped("High doesn't overlap the low (moved or exploded apart?)", texts)
         bpy.ops.om3d.bake_name_apply()
         self.assertTrue(self.draw("OM3D_PT_bake_prep"))
 
@@ -143,9 +159,9 @@ class Panels(helpers.SceneTest):
         for run in (bpy.ops.om3d.bake_name_preview, bpy.ops.om3d.bake_name_apply):
             run()
             texts = self.draw("OM3D_PT_bake_prep")
-            for text in ("SM_Crate_Lid_low", "Collision meshes and LODs (left as they are)",
-                         "   lid_LOD1: LOD1", "   UCX_SM_Crate_01: collision mesh"):
+            for text in ("SM_Crate_Lid_low", "   lid_LOD1: LOD1", "   UCX_SM_Crate_01: collision mesh"):
                 self.assertIn(text, texts)
+            self.assertWrapped("Collision meshes and LODs (left as they are)", texts)
 
     def test_the_export_folder_may_be_next_to_the_blend(self):
         """Blender 4.5 and newer draw a path that starts with // in red when the setting doesn't
@@ -164,4 +180,4 @@ class Panels(helpers.SceneTest):
                 texts = self.draw("OM3D_PT_batch_export")
                 self.assertIn("Box", texts)
                 self.assertIn("Skipped 1", texts)
-                self.assertTrue(any(t.startswith("Scene Prep Warning") for t in texts), texts)
+                self.assertWrapped("Scene Prep Warning: Non-uniform scale on 2 objects", texts)

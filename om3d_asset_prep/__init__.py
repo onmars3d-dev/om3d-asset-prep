@@ -17,6 +17,7 @@ from . import operators
 from . import overlay
 from . import scene_checks
 from . import report as check_report
+from .notes import note
 from .report import issue_rows
 
 
@@ -358,7 +359,7 @@ def _draw_fix(layout, state, prefs):
     op.dry_run = True
     op = row.operator("om3d.scene_prep_fix", text="Fix", icon="CHECKMARK")
     op.dry_run = False
-    layout.label(text="Fix changes the scene. Ctrl+Z undoes it.", icon="INFO")
+    note(bpy.context, layout, "Fix changes the scene. Ctrl+Z undoes it.", "INFO")
 
     if not state.fix_has_run:
         return
@@ -381,9 +382,9 @@ def _draw_fix(layout, state, prefs):
         if sep:
             col.label(text=obj, icon="OBJECT_DATA")
             for part in detail.split(", "):
-                col.label(text="      " + part)
+                note(bpy.context, col, part, "BLANK1", boxes=1)
         else:
-            col.label(text="   " + rest)
+            note(bpy.context, col, rest, "BLANK1", boxes=1)
     if len(lines) > 12:
         box.prop(state, "show_fix_log", text=f"Show all {len(lines)}" if not state.show_fix_log
                  else "Show fewer", toggle=True)
@@ -452,7 +453,7 @@ class OM3D_PT_scene_prep(bpy.types.Panel):
         if state.show_legend:
             box = legend.box().column(align=True)
             for icon, text in LEGEND:
-                box.label(text=text, icon=icon)
+                note(context, box, text, icon, boxes=1)
 
         if not state.issues:
             layout.label(text="No issues found", icon="CHECKMARK")

@@ -10,6 +10,7 @@ from . import export
 from . import live
 from . import report as check_report
 from . import scene_checks
+from .notes import note
 
 SEP = "\n"
 
@@ -308,15 +309,15 @@ def draw_lines(layout, title, lines, limit=None, state=None):
             col.separator()
             col.label(text=rest, icon=ICON[tag])
         else:
-            r = col.row()
-            r.alert = tag in ("ERR", "FAIL")
-            r.label(text=rest if tag != "LOG" else "Log: " + os.path.basename(rest),
-                    icon=ICON.get(tag, "DOT"))
+            r = col.column()
+            r.alert = tag == "ERR"
+            note(bpy.context, r, rest if tag != "LOG" else "Log: " + os.path.basename(rest),
+                 ICON.get(tag, "DOT"), boxes=1)
     if skipped:
         col.separator()
         col.label(text=f"Skipped {len(skipped)}", icon="INFO")
         for line in skipped[:8]:
-            col.label(text="   " + line[5:])
+            note(bpy.context, col, line[5:], "BLANK1", boxes=1)
         if len(skipped) > 8:
             col.label(text=f"   ...and {len(skipped) - 8} more (in the log)")
     if state is not None and limit is not None and len(lines) > limit:

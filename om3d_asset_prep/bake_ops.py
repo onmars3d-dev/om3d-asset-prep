@@ -11,6 +11,7 @@ from . import export_ops
 from . import name_rows
 from . import scene_checks
 from . import turned_off
+from .notes import note
 
 SEP = "\n"
 
@@ -561,8 +562,8 @@ def draw_naming(layout, state):
     box.label(text=state.name_time, icon="INFO")
     box.label(text=f"{n['lows']} lows, {n['highs']} highs, {n['unmatched']} unmatched")
     if n["close"]:
-        box.label(text=f"{n['close']} match{'es' if n['close'] > 1 else ''} worth a look "
-                       f"(still renamed)", icon="QUESTION")
+        note(bpy.context, box, f"{n['close']} match{'es' if n['close'] > 1 else ''} worth a look "
+                               f"(still renamed)", "QUESTION", boxes=1)
     col = box.column(align=True)
     for row in rows:
         if isinstance(row, name_rows.Low):
@@ -583,13 +584,14 @@ def draw_naming(layout, state):
             if row.new not in ("", row.old) and not renamed:
                 col.label(text=f"         was {row.old}")
             if row.close_to:
-                col.label(text=f"         matched, but also close to {row.close_to}: worth a look")
+                note(bpy.context, col, f"matched, but also close to {row.close_to}: worth a look",
+                     "BLANK1", boxes=1)
     for kind, title in ((name_rows.Unmatched, "Highs with no low nearby (left as they are)"),
                         (name_rows.Kept, "Collision meshes and LODs (left as they are)")):
         left = [row for row in rows if isinstance(row, kind)]
         if left:
             col.separator()
-            col.label(text=title, icon="UNLINKED")
+            note(bpy.context, col, title, "UNLINKED", boxes=1)
         for row in left:
             r = col.row(align=True)
             r.label(text=f"   {row.name}: {row.reason}")
@@ -664,7 +666,7 @@ def draw_bake(panel, context):
         if probs:
             pc = box.column(align=True)
             for t in probs:
-                pc.label(text=t, icon="ERROR")
+                note(context, pc, t, "ERROR", boxes=1)
 
     # unmatched
     if lone_l or lone_h:
