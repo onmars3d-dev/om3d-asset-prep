@@ -421,8 +421,8 @@ class OM3D_OT_bake_groups(bpy.types.Operator):
         if not res.pairs:
             self.report({"WARNING"}, "No pairs found")
             return {"CANCELLED"}
-        _root, n = bake.write_bake_groups(context.scene, res.pairs, move=state.groups_move)
-        self.report({"INFO"}, f"{n} bake group collections in '{bake.ROOT_NAME}'")
+        root, n = bake.write_bake_groups(context.scene, res.pairs, move=state.groups_move)
+        self.report({"INFO"}, f"{n} bake group collections in '{root.name}'")
         return {"FINISHED"}
 
 

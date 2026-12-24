@@ -293,41 +293,53 @@ def own_collections(scene):
     """{object: its collections in this scene, by name}. Leaves out the bake groups, which are
     named after a pair and not after an asset, and the ones Blender makes for physics."""
     out = {}
-    for col in sorted(scene.collection.children_recursive, key=lambda c: c.name.lower()):
+    for col in sorted(set(scene.collection.children_recursive), key=lambda c: c.name.lower()):
         if not col.get(GROUP_PROP):
             for obj in col.objects:
                 out.setdefault(obj, []).append(col)
     return out
 
 
+def _from_library(col):
+    """Linked from another .blend or a library override: what is in it can't be changed."""
+    return col.library is not None or col.override_library is not None
+
+
 def write_bake_groups(scene, pairs, move=False):
-    """One collection per pair (named for the Marmoset bake group) under a 'Bake Groups'
-    collection. Objects are linked in, so your own collections stay as they are
+    """One collection per pair (named for the Marmoset bake group) under this scene's
+    'Bake Groups' collection. Objects are linked in, so your own collections stay as they are
     (move=True moves them instead). Rebuilds the collections it made last time."""
-    root = bpy.data.collections.get(ROOT_NAME)
+    root = next((c for c in scene.collection.children_recursive
+                 if naming.strip_dup_suffix(c.name) == ROOT_NAME and not _from_library(c)), None)
     if root is None:
-        root = bpy.data.collections.new(ROOT_NAME)
+        root = bpy.data.collections.new(ROOT_NAME)   # a second scene gets Bake Groups.001
         root[GROUP_PROP] = True
-    if root.name not in scene.collection.children:
         scene.collection.children.link(root)
-    for child in list(root.children):
-        if child.get(GROUP_PROP):
-            for o in list(child.objects):
-                if len(o.users_collection) == 1:  # don't orphan an object
-                    scene.collection.objects.link(o)
-                child.objects.unlink(o)
-            bpy.data.collections.remove(child)
+    own = own_collections(scene)
+    loose = set(scene.collection.objects)
+    for group in [c for c in set(root.children_recursive)
+                  if c.get(GROUP_PROP) and not _from_library(c)]:
+        for o in group.objects:
+            if o not in own and o not in loose:   # it was moved here: keep it in the scene
+                scene.collection.objects.link(o)
+                loose.add(o)
+        for c in group.children:   # so are collections the artist put in it
+            if c not in list(root.children):
+                root.children.link(c)
+        bpy.data.collections.remove(group)
     made = 0
     for p in pairs:
         col = bpy.data.collections.new(p.base)
         col[GROUP_PROP] = True
         root.children.link(col)
         for o in p.lows + p.highs:
+            col.objects.link(o)
             if move:
-                for c in list(o.users_collection):
-                    c.objects.unlink(o)
-            if o.name not in col.objects:
-                col.objects.link(o)
+                for c in own.get(o, ()):
+                    if not _from_library(c):
+                        c.objects.unlink(o)
+                if o in loose:
+                    scene.collection.objects.unlink(o)
         made += 1
     return root, made
 
