@@ -1,9 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Scene Prep, Check Scene: what is listed and what isn't."""
+import unittest.mock
+
 import bmesh
 import bpy
 
 import helpers
+from om3d_asset_prep import report
 from om3d_asset_prep import scene_checks
 
 
@@ -127,6 +130,29 @@ class OneToleranceForEveryScale(CheckTest):
         small = self.plate("SM_Small_low", 100)
         helpers.add_object("SM_Big_low", small.data)   # here the gap is 5 mm
         self.assertEqual(self.check().get("overlapping_verts"), ["SM_Small_low"])
+
+    def test_live_notices_a_new_scale(self):
+        """The mesh is the same, but its gap is another size now."""
+        obj = self.plate("SM_Plate_low", 1)
+        obj.scale = (100, 100, 100)
+        helpers.update()
+        report.run(bpy.context)
+        for scale, listed in ((1, True), (100, False)):
+            obj.scale = [scale] * 3
+            helpers.update()
+            report.refresh_objects(bpy.context, [], [obj])
+            self.assertEqual("overlapping_verts" in report.current(self.scene)["issues"], listed)
+
+    @unittest.mock.patch.object(scene_checks, "check_mesh", wraps=scene_checks.check_mesh)
+    def test_live_does_not_read_a_mesh_that_only_moved(self, check_mesh):
+        obj = self.plate("SM_Plate_low", 100)
+        helpers.update()
+        report.run(bpy.context)
+        check_mesh.reset_mock()
+        obj.location, obj.rotation_euler = (1, 2, 3), (0.1, 0.2, 0.3)
+        helpers.update()
+        report.refresh_objects(bpy.context, [], [obj])
+        check_mesh.assert_not_called()
 
     def test_an_object_that_is_off_in_a_reopened_file(self):
         """Blender forgets its scale until it is on again."""

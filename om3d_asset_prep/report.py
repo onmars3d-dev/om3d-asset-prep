@@ -15,13 +15,15 @@ from dataclasses import replace
 import bpy
 from bpy.app.handlers import persistent
 
+from . import mesh_checks
 from . import overlay
 from . import scene_checks
 from . import turned_off
 
 SEP = "\n"
 
-_held = {"scene": None, "report": None, "geometry": {}, "outdated": set(), "ran_at": 0.0}
+_held = {"scene": None, "report": None, "geometry": {}, "outdated": set(), "ran_at": 0.0,
+         "scales": {}}   # {object name: scale of its mesh when it was checked}
 
 
 # --------------------------------------------------------------------------
@@ -79,7 +81,8 @@ def run(context, scope=None):
     finally:
         wm.progress_end()
     _held.update(scene=context.scene.name, report=rep, geometry=geometry, outdated=set(),
-                 ran_at=time.perf_counter())
+                 ran_at=time.perf_counter(), scales={})
+    _remember_scales(context.scene.objects[n] for n in rep["checked"])
     _publish(context, keep_time=False)
     return rep
 
@@ -87,13 +90,15 @@ def run(context, scope=None):
 def refresh_objects(context, objects, moved=()):
     """Re-check a few objects after an edit. Dense meshes skip the two slow checks and keep
     their last result, very dense ones skip every mesh check (see outdated()). `moved` are
-    objects that were only moved, rotated or scaled: their meshes can't have changed, so only
-    the object-level checks run again for them.
+    objects whose mesh is still the same. Only the object-level checks run again for them,
+    unless they have a new scale: that decides which gaps and faces are too small.
     Returns False, and does nothing, when there is no report to update."""
     rep = current(context.scene)
     if rep is None:
         return False
     opt = _quick_options(context)
+    edited = {o.name for o in objects}
+    objects = [*objects, *(o for o in moved if o.name not in edited and _rescaled(o))]
     edited = {o.name for o in objects}
     dense = [o for o in objects if o.type == "MESH"
              and len(o.data.polygons) > scene_checks.LIVE_MESH_LIMIT]
@@ -102,6 +107,7 @@ def refresh_objects(context, objects, moved=()):
     moved = [o for o in moved if o.name not in edited] + dense
     if objects:
         scene_checks.refresh_objects(rep, objects, opt, _held["geometry"])
+        _remember_scales(objects)
     if moved:
         scene_checks.refresh_objects(rep, moved, replace(opt, skip_mesh=True), _held["geometry"])
     _publish(context)
@@ -136,6 +142,7 @@ def after_fix(context, objects, old_names):
     meshes = [o for o in alive if o.type == "MESH"]
     if meshes:
         scene_checks.refresh_objects(rep, meshes, opt, geometry)
+        _remember_scales(meshes)
     for key in scene_checks.SCENE_WIDE:
         scene_checks.refresh_issue(rep, key, _scope_objects(context), opt, geometry)
     _publish(context)
@@ -175,6 +182,17 @@ def _alive(obj):
         return obj.name is not None
     except ReferenceError:
         return False
+
+
+def _remember_scales(objects):
+    _held["scales"].update((o.name, mesh_checks.mesh_scale(o)) for o in objects if o.type == "MESH")
+
+
+def _rescaled(obj):
+    if obj.type != "MESH":
+        return False
+    now = mesh_checks.mesh_scale(obj)
+    return abs(now - _held["scales"].get(obj.name, now)) > now * 1e-3
 
 
 def _scope_objects(context, scope=None):
