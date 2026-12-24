@@ -20,7 +20,7 @@ from . import scene_checks
 
 SEP = "\n"
 
-_held = {"scene": None, "report": None, "geometry": {}, "outdated": set()}
+_held = {"scene": None, "report": None, "geometry": {}, "outdated": set(), "ran_at": 0.0}
 
 
 # --------------------------------------------------------------------------
@@ -44,6 +44,11 @@ def watched(scene):
 def outdated(scene):
     """Names of dense meshes that changed since they were checked, so their results are old."""
     return set(_held["outdated"]) if current(scene) else set()
+
+
+def ran_at():
+    """When the last full check finished (time.perf_counter)."""
+    return _held["ran_at"]
 
 
 def issue_rows(item):
@@ -72,7 +77,8 @@ def run(context, scope=None):
             progress=wm.progress_update)
     finally:
         wm.progress_end()
-    _held.update(scene=context.scene.name, report=rep, geometry=geometry, outdated=set())
+    _held.update(scene=context.scene.name, report=rep, geometry=geometry, outdated=set(),
+                 ran_at=time.perf_counter())
     _publish(context, keep_time=False)
     return rep
 

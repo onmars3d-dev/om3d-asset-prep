@@ -45,18 +45,18 @@ def _on_depsgraph(scene, depsgraph):
                 _dirty.add(obj.name)
                 hit = True
     if hit:
-        _last_change[0] = time.monotonic()
+        _last_change[0] = time.perf_counter()
         # ask Blender, not a flag: a file load drops pending timers without telling us
         if not bpy.app.timers.is_registered(_refresh):
             bpy.app.timers.register(_refresh, first_interval=DELAY)
 
 
 def _refresh():
-    wait = DELAY - (time.monotonic() - _last_change[0])
+    wait = DELAY - (time.perf_counter() - _last_change[0])
     if wait > 0.02:
         return wait  # still editing, wait for a pause
-    if scene_checks.topo_draw_running():
-        _dirty.clear()
+    if scene_checks.topo_draw_running() or _last_change[0] <= check_report.ran_at():
+        _dirty.clear()   # the second case: Fix or Check Scene has just checked everything
         _moved.clear()
         return None
     context = bpy.context

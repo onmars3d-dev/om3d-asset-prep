@@ -70,6 +70,47 @@ class LiveDuringFix(helpers.SceneTest):
         self.assertEqual(b.data, a.data)
 
 
+class LiveAfterAFullCheck(helpers.SceneTest):
+    """Fix changes objects and then checks them all, so Live has nothing left to do."""
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(forget_live)
+        self.addCleanup(setattr, live, "DELAY", live.DELAY)
+        self.addCleanup(setattr, report, "refresh_objects", report.refresh_objects)
+        live.DELAY = 0
+        report.refresh_objects = lambda _context, objects, moved=(): self.names.extend(
+            o.name for o in [*objects, *moved])
+        self.obj = helpers.cube("SM_A_low")
+        self.obj.scale = (2, 2, 2)
+        helpers.update()
+        report.run(bpy.context)
+
+    def checked_by_live(self):
+        self.names = []
+        live._refresh()
+        return self.names
+
+    def test_after_fix(self):
+        self.fix_only(fix_transforms=True)
+        self.assertEqual(self.checked_by_live(), [])
+
+    def test_after_check_scene_was_pressed_right_after_an_edit(self):
+        self.obj.data.update_tag()
+        helpers.update()
+        bpy.ops.om3d.scene_prep_check()
+        self.assertEqual(self.checked_by_live(), [])
+
+    def test_an_edit_after_that_is_checked(self):
+        self.fix_only(fix_transforms=True)
+        self.obj.data.update_tag()
+        helpers.update()
+        self.assertEqual(self.checked_by_live(), ["SM_A_low"])
+        self.obj.location.x = 1
+        helpers.update()
+        self.assertEqual(self.checked_by_live(), ["SM_A_low"])
+
+
 class HighlightRedraw(helpers.SceneTest):
     """The highlight's work on every viewport redraw. There is no 3D View in background
     mode, so the two functions are called with a stand-in for the context."""
@@ -147,6 +188,8 @@ class LiveOnDenseMeshes(helpers.SceneTest):
     def setUp(self):
         super().setUp()
         self.addCleanup(forget_live)
+        self.addCleanup(setattr, live, "DELAY", live.DELAY)
+        live.DELAY = 0
         for key in helpers.prefs().bl_rna.properties.keys():
             if key.startswith("use_"):   # one quick check is enough
                 setattr(helpers.prefs(), key, key == "use_loose_geometry")
@@ -176,7 +219,6 @@ class LiveOnDenseMeshes(helpers.SceneTest):
         obj.scale.x = 2   # the checks that don't read the mesh go on
         helpers.update()
         self.assertEqual(live._dirty, {"SM_A_high"})
-        live._last_change[0] -= 1   # a moment later
         start = time.perf_counter()
         live._refresh()
         return obj, (time.perf_counter() - start) / full
