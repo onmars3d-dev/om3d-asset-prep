@@ -132,6 +132,11 @@ class HighsOffTheConvention(helpers.SceneTest):
         self.assertEqual(self.files(), ["Crate/SM_Crate.fbx"])
         self.assertEqual(self.meshes("Crate/SM_Crate.fbx"), ["lid"])
 
+    def test_a_low_of_something_high_is_not_one(self):
+        helpers.cube("high_shelf_low", col=bpy.data.collections["Crate"])
+        self.export(group_by="COLLECTION")
+        self.assertEqual(self.meshes("Crate/SM_Crate.fbx"), ["high_shelf", "lid"])
+
     def test_the_bake_presets_put_them_in_the_high_file_under_their_own_name(self):
         for merge in (True, False):
             with self.subTest(merge=merge):

@@ -92,6 +92,12 @@ class RoleFromName(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertEqual(naming.role_from_name(name), "low")
 
+    def test_the_last_low_or_high_word_decides(self):
+        for name, role in (("high_chair_low", "low"), ("hi-fi_LP.001", "low"), ("low_table_high", "high"),
+                           ("high_chair_high_cushion", "high")):
+            with self.subTest(name=name):
+                self.assertEqual(naming.role_from_name(name), role)
+
     def test_high_inside_a_longer_word_does_not_count(self):
         self.assertEqual(naming.role_from_name("HighwayBarrier"), "low")
         self.assertEqual(naming.role_from_name("Chip"), "low")

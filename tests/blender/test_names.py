@@ -74,6 +74,10 @@ class RenamedPairs(RenameTest):
                             "lid_high_01": "SM_Crate_Lid01_high", "lid_low_01": "SM_Crate_Lid01_low"})
         self.assertEqual(pairs, [("SM_Crate_Lid01", 1), ("SM_Crate_LidLeft", 1)])
 
+    def test_a_low_of_something_high(self):
+        pairs = self.check({"high_shelf_low": "SM_Crate_Shelf_low", "high_shelf_high": "SM_Crate_Shelf_high"})
+        self.assertEqual(pairs, [("SM_Crate_Shelf", 1)])
+
     def test_junk_names_still_get_numbered_parts(self):
         self.assertEqual(self.rename(["Cube", "pCube3", "hi_lid"]),
                          {"Cube": "SM_Crate_Part01_low", "pCube3": "SM_Crate_Part02_low",

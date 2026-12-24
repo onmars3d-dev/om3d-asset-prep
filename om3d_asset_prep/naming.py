@@ -40,6 +40,7 @@ BLENDER_DEFAULTS = re.compile(
 # Words artists use for low and high poly, whatever the convention's own suffixes are.
 _ROLE_WORD = re.compile(r"(?i)^(low|lo|lp|lowpoly|high|hi|hp|highpoly)$")
 _HIGH_WORD = re.compile(r"(?i)(?<![a-z])(highpoly|high|hi|hp)(?![a-z])")
+_LOW_OR_HIGH = re.compile(r"(?i)(?<![a-z])(?:lowpoly|low|lo|lp|(highpoly|high|hi|hp))(?![a-z])")
 _NUMBER = re.compile(r"^\d+$")
 _LOD = re.compile(r"^(?P<base>.+?)[\W_]LOD(?P<n>\d+)$", re.IGNORECASE)
 _UNSAFE_ON_DISK = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
@@ -99,8 +100,10 @@ def token(text):
 
 
 def role_from_name(name):
-    """'high' when an old name carries a high-poly word (high, hi, hp, highpoly), else 'low'."""
-    return "high" if _HIGH_WORD.search(without_accents(name)) else "low"
+    """'high' when the last low or high word in an old name is a high one (high, hi, hp, highpoly),
+    else 'low': 'lid_hp' is a high, 'high_chair_low' and 'lid' are lows."""
+    found = _LOW_OR_HIGH.findall(without_accents(name))   # '' for each low word
+    return "high" if found and found[-1] else "low"
 
 
 def split_high(name):
