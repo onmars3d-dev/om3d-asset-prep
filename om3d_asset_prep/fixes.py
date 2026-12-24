@@ -12,9 +12,11 @@ Linked (library) data, library overrides and meshes shared by several objects
 are skipped and listed, so nothing outside the chosen objects changes.
 """
 from dataclasses import dataclass, fields
+from itertools import groupby
 
 import bmesh
 import bpy
+import numpy as np
 from mathutils import Matrix, Vector
 
 from . import bake
@@ -40,6 +42,9 @@ SAFE_MODIFIERS = {"SUBSURF", "TRIANGULATE", "WEIGHTED_NORMAL", "EDGE_SPLIT", "AR
 # These have a size in the object's own units, so they are safe while the scale stays.
 SAFE_UNLESS_SCALED = {"BEVEL", "SOLIDIFY", "WELD", "MULTIRES"}
 SMOOTH_BY_ANGLE = "Smooth by Angle"   # the node group of Shade Auto Smooth
+# These read another object where it is in the world, so a new transform on that object should
+# change nothing. Fix tries it on copies first, see _would_change().
+TRIED_FIRST = {"BOOLEAN": ("object", "collection"), "SHRINKWRAP": ("target", "auxiliary_target")}
 
 
 @dataclass
@@ -143,12 +148,13 @@ def _node_inputs(modifier):
     return [modifier.get(i) for i in ids]
 
 
-def _referenced_objects():
+def _referenced_objects(leave_out=()):
     """Objects some modifier or constraint points at (mirror objects, array offsets,
-    constraint targets...). Removing one of those would change other objects."""
+    constraint targets...). Removing one of those would change other objects.
+    leave_out: modifier types that don't count."""
     out = set()
     for o in bpy.data.objects:
-        for owner in list(o.modifiers) + list(o.constraints):
+        for owner in [m for m in o.modifiers if m.type not in leave_out] + list(o.constraints):
             for p in owner.bl_rna.properties:
                 if p.type == "POINTER" and p.identifier != "rna_type":
                     v = getattr(owner, p.identifier, None)
@@ -161,6 +167,104 @@ def _referenced_objects():
                 if isinstance(v, bpy.types.Object):
                     out.add(v)
     return out
+
+
+_ACROSS = np.array([(1, 0, 0), (0, 1, 0), (0, 0, 1), (.27, .53, .8), (.8, -.27, .53), (-.53, .8, .27)])
+
+
+def _shape(obj, depsgraph):
+    """The evaluated mesh in numbers that don't depend on the order of its verts: how many verts,
+    corners and faces, the volume, and where the verts are along six directions."""
+    ev = obj.evaluated_get(depsgraph)
+    me = ev.to_mesh()
+
+    def read(items, name, size):
+        values = np.empty(len(items) * size)
+        items.foreach_get(name, values)
+        return values.reshape(-1, size)
+
+    faces = me.polygons
+    volume = (read(faces, "center", 3) * read(faces, "normal", 3) * read(faces, "area", 1)).sum() / 3
+    along = np.sort(read(me.vertices, "co", 3) @ _ACROSS.T, axis=0)
+    counts = len(me.vertices), len(me.loops), len(faces)
+    ev.to_mesh_clear()
+    return counts, volume, along
+
+
+def _same_shape(a, b):
+    (counts_a, volume_a, along_a), (counts_b, volume_b, along_b) = a, b
+    if counts_a != counts_b:
+        return False
+    size = np.abs(along_a).max(initial=0.0)
+    return bool(abs(volume_a - volume_b) <= size ** 3 * 1e-4
+                and np.abs(along_a - along_b).max(initial=0.0) <= size * 1e-5)
+
+
+def _apply_to_mesh(me, matrix, mirrored):
+    custom_normals.hold(me, matrix)
+    me.transform(matrix, shape_keys=True)
+    if mirrored:
+        me.flip_normals()
+    custom_normals.put_back(me)
+
+
+def _would_change(plans):
+    """Which objects can't get a new transform, because another object's Boolean or Shrinkwrap
+    modifier uses them and could then give another shape: {object: name of that other object}.
+    plans: {object: (matrix for its mesh, mirrored, ...)}.
+
+    Boolean gives another result when faces lie exactly on each other, and Shrinkwrap measures
+    offsets and distances in the target's own units. That is hard to tell from the settings, so
+    the modifiers get copies with the new transform for a moment, and the results are compared."""
+    uses = []   # (user, modifier, property, its value, the objects in plans it reads)
+    for user in bpy.data.objects:
+        for m in user.modifiers:
+            if m.type not in TRIED_FIRST or not (m.show_viewport or m.show_render):
+                continue
+            for prop in TRIED_FIRST[m.type]:
+                value = getattr(m, prop)
+                if value is None or (m.type == "BOOLEAN" and prop != m.operand_type.lower()):
+                    continue
+                read = [o for o in (value.all_objects if prop == "collection" else [value])
+                        if o in plans]
+                if read:
+                    uses.append((user, m, prop, value, read))
+    if not uses:
+        return {}
+
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    changed = {user for user, m, *_ in uses   # these can't be tried
+               if (user.type != "MESH" or _linked(user) or not m.show_viewport
+                   or not user.evaluated_get(depsgraph).is_evaluated)}
+    tried = [use for use in uses if use[0] not in changed]
+    before = {user: _shape(user, depsgraph) for user in {use[0] for use in tried}}
+    copies, meshes, collections = {}, [], []
+    try:
+        for _user, m, prop, value, read in tried:
+            for obj in read:
+                if obj not in copies:
+                    matrix, mirrored = plans[obj][:2]
+                    meshes.append(obj.data.copy())
+                    _apply_to_mesh(meshes[-1], matrix, mirrored)
+                    copies[obj] = obj.copy()
+                    copies[obj].data = meshes[-1]
+                    copies[obj].matrix_world = obj.matrix_world @ matrix.inverted()
+            if prop == "collection":
+                collections.append(bpy.data.collections.new("om3d_try"))
+                for obj in value.all_objects:
+                    collections[-1].objects.link(copies.get(obj, obj))
+            setattr(m, prop, collections[-1] if prop == "collection" else copies[value])
+        depsgraph = bpy.context.evaluated_depsgraph_get()
+        changed |= {user for user, shape in before.items()
+                    if not _same_shape(shape, _shape(user, depsgraph))}
+    finally:
+        for _user, m, prop, value, _read in tried:
+            setattr(m, prop, value)
+        for col in collections:
+            bpy.data.collections.remove(col)
+        for me in meshes:
+            bpy.data.meshes.remove(me)   # and the object that uses it
+    return {obj: user.name for user, *_, read in uses if user in changed for obj in read}
 
 
 def _alive(obj):
@@ -441,9 +545,28 @@ def _fix_mesh(meshes, opt, rep):
 def _fix_transforms(meshes, opt, rep, lost):
     if not opt.transforms:
         return
+    referenced = _referenced_objects(TRIED_FIRST)
+    # parents first: what is applied to a parent moves on to its children
+    for _depth, objs in groupby(sorted(meshes, key=depth), key=depth):
+        plans = _transforms_to_apply(objs, opt, rep, lost, referenced)
+        bad = _would_change(plans)
+        for obj, (matrix, mirrored, note) in plans.items():
+            if obj in bad:
+                rep.skip("transforms", f"{obj.name} (used by {bad[obj]}, whose shape could change)")
+                continue
+            rep.change("transforms", note)
+            if rep.dry_run:
+                continue
+            _apply_to_mesh(obj.data, matrix, mirrored)
+            _set_world_keep_children(obj, obj.matrix_world @ matrix.inverted())
+
+
+def _transforms_to_apply(objs, opt, rep, lost, referenced):
+    """{object: (the matrix to move into its mesh, mirrored, line for the report)}. Lists the
+    objects it leaves out as skipped."""
     eps = 1e-6
-    referenced = _referenced_objects()
-    for obj in sorted(meshes, key=depth):
+    plans = {}
+    for obj in objs:
         basis = obj.matrix_basis.copy()
         loc, rot, scale = basis.decompose()
         has_rot = rot.angle > eps
@@ -479,23 +602,15 @@ def _fix_transforms(meshes, opt, rep, lost):
         note = f"{obj.name}: applied {' and '.join(what)}"
         if negative:
             note += ", flipped normals back (was mirrored)"
-        rep.change("transforms", note)
-        if rep.dry_run:
-            continue
-        new_world = obj.matrix_world @ applied.inverted()
-        custom_normals.hold(obj.data, applied)
-        obj.data.transform(applied, shape_keys=True)
-        if negative:
-            obj.data.flip_normals()
-        custom_normals.put_back(obj.data)
-        _set_world_keep_children(obj, new_world)
+        plans[obj] = applied, negative, note
+    return plans
 
 
 def _fix_origins(meshes, opt, rep, lost):
     if opt.origin == "KEEP":
         return
-    import numpy as np
-    referenced = _referenced_objects()
+    referenced = _referenced_objects(TRIED_FIRST)
+    plans = {}
     for obj in meshes:
         if not _single_user_mesh(obj, rep, "origins"):
             continue
@@ -529,12 +644,18 @@ def _fix_origins(meshes, opt, rep, lost):
         if why:
             rep.skip("origins", f"{obj.name} ({why})")
             continue
-        label = {"BOUNDS": "bounds center", "BOTTOM": "bottom center", "WORLD": "world origin"}[opt.origin]
+        plans[obj] = Matrix.Translation(-local), False
+    bad = _would_change(plans)
+    label = {"BOUNDS": "bounds center", "BOTTOM": "bottom center", "WORLD": "world origin"}[opt.origin]
+    for obj, (matrix, _mirrored) in plans.items():
+        if obj in bad:
+            rep.skip("origins", f"{obj.name} (used by {bad[obj]}, whose shape could change)")
+            continue
         rep.change("origins", f"{obj.name}: origin to {label}")
         if rep.dry_run:
             continue
-        me.transform(Matrix.Translation(-local), shape_keys=True)
-        _set_world_keep_children(obj, mw @ Matrix.Translation(local))
+        obj.data.transform(matrix, shape_keys=True)
+        _set_world_keep_children(obj, obj.matrix_world @ matrix.inverted())
 
 
 def _fix_materials(meshes, opt, rep):
