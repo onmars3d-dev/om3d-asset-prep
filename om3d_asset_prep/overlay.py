@@ -43,6 +43,12 @@ void main()
 """
 
 
+def shader_colour(rgb):
+    """A colour from a swatch as our own shader has to draw it. The viewport encodes that as
+    sRGB, so it gets the linear value. Blender's own shaders do this themselves."""
+    return tuple(c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb)
+
+
 def _get_shader():
     if "s" not in _shader:
         try:
@@ -187,6 +193,8 @@ def _draw():
     xray = prefs.highlight_xray if prefs else False
     rv3d = context.region_data
     shader, custom = _get_shader()
+    if custom:
+        rgb = shader_colour(rgb)
 
     gpu.state.blend_set("ALPHA")
     gpu.state.depth_mask_set(False)
