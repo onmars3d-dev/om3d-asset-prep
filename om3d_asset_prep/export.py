@@ -111,11 +111,23 @@ def tri_count(obj, depsgraph):
         ev.to_mesh_clear()
 
 
+OFF_REASON = ("disabled in viewports or in an excluded collection, "
+              "so its modifiers and shape keys can't be applied")
+
+
+def _turned_off(obj, depsgraph):
+    """True when Blender can't give us this mesh with its modifiers and shape keys applied,
+    because the object is disabled in viewports or in an excluded collection."""
+    needs = any(m.show_viewport for m in obj.modifiers) or obj.data.shape_keys is not None
+    return needs and not obj.evaluated_get(depsgraph).is_evaluated
+
+
 def plan(context, objects, conv, s, scene_report=None):
     """Work out every file to write. Nothing is touched."""
     p = Plan()
     if not s.root:
         p.errors.append("Set an export folder first")
+    dg = context.evaluated_depsgraph_get()
     groups = {}   # asset -> {"low": [(obj, lod)], "high": [], "col": []}
 
     def bucket(asset):
@@ -128,10 +140,12 @@ def plan(context, objects, conv, s, scene_report=None):
             if s.collision:
                 asset = (obj.users_collection[0].name if s.group_by == "COLLECTION"
                          and obj.users_collection else conv.collision_asset(obj.name))
-                if asset:
-                    bucket(asset)["col"].append(obj)
-                else:
+                if not asset:
                     p.skipped.append((obj.name, "collision name doesn't say which asset"))
+                elif _turned_off(obj, dg):
+                    p.skipped.append((obj.name, OFF_REASON))
+                else:
+                    bucket(asset)["col"].append(obj)
             continue
         info, lod, _base = _parse(conv, obj.name)
         if s.group_by == "COLLECTION":
@@ -149,9 +163,11 @@ def plan(context, objects, conv, s, scene_report=None):
         if lod and not s.lods:
             p.skipped.append((obj.name, f"LOD{lod} (LODs off in this preset)"))
             continue
+        if (role == "low" or s.include_high) and _turned_off(obj, dg):
+            p.skipped.append((obj.name, OFF_REASON))
+            continue
         bucket(asset)[role].append((obj, lod) if role == "low" else obj)
 
-    dg = context.evaluated_depsgraph_get()
     sep = conv.sep or "_"
     for asset in sorted(groups):
         g = groups[asset]
