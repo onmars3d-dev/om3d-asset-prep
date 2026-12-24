@@ -767,7 +767,7 @@ def _fix_names(objects, opt, rep):
             me = obj.data
             if _other_users(me) != 0 or me.name == name:
                 continue
-            other = bpy.data.meshes.get(name)
+            other = bpy.data.meshes.get((name, None))            # None: not from a library
             spare = other is not None and other.users == 0       # left over from a deleted object
             if other is not None and other != me and not spare:
                 rep.skip("names", f"mesh data of {name} (a mesh called {name} already exists)")

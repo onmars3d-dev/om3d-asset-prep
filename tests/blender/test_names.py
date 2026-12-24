@@ -288,6 +288,24 @@ class MeshDataNames(RenameTest):
         self.assertEqual(name, "SM_Crate_low")
         self.assertNotIn("already exists", lines)
 
+    def test_a_linked_mesh_does_not_take_the_name(self):
+        """Names only have to be unique within one .blend. A linked mesh can't be renamed."""
+        path = self.path("library.blend")
+        bpy.data.libraries.write(path, {helpers.cube("SM_Crate_low")}, fake_user=True)
+        for used in (True, False):
+            with self.subTest(used=used):
+                helpers.empty_scene(self)
+                with bpy.data.libraries.load(path, link=True) as (_src, dst):
+                    dst.objects = ["SM_Crate_low"]
+                self.scene.collection.objects.link(dst.objects[0])
+                helpers.update()
+                if not used:
+                    bpy.data.objects.remove(dst.objects[0])
+                obj = helpers.cube("Cube")
+                obj.name = "SM_Crate_low"
+                self.fix_only(scope="ALL", fix_data_names=True)
+                self.assertEqual(obj.data.name, "SM_Crate_low")
+
     def test_a_kept_mesh_keeps_its_name(self):
         spare = bpy.data.meshes.new("kept")
         spare.use_fake_user = True
