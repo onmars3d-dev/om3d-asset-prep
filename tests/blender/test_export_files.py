@@ -35,10 +35,7 @@ class SameFile(helpers.SceneTest):
         self.check_stopped(self.export(dry_run=True), "Crate", "crate")
 
     def test_a_low_and_high_suffix_that_differ_only_in_case_stop_the_export(self):
-        p = helpers.prefs()
-        for key, value in (("low_suffix", "lo"), ("high_suffix", "LO")):
-            setattr(p, key, value)
-            self.addCleanup(p.property_unset, key)
+        self.convention(low_suffix="lo", high_suffix="LO")
         helpers.cube("SM_Box_lo")
         helpers.cube("SM_Box_LO")
         for dry_run in (True, False):
@@ -143,6 +140,28 @@ class HighsOffTheConvention(helpers.SceneTest):
                 self.assertEqual(self.files(), ["Crate/SM_Crate_high.fbx", "Crate/SM_Crate_low.fbx"])
                 self.assertEqual(self.meshes("Crate/SM_Crate_low.fbx"), ["lid"])
                 self.assertEqual(self.meshes("Crate/SM_Crate_high.fbx"), ["Crate_Body_HP", "lid_high"])
+
+
+class OwnConvention(helpers.SceneTest):
+    """Another separator or other suffixes in the add-on preferences."""
+
+    def test_lods_and_collision_go_with_their_asset_whatever_the_separator(self):
+        self.convention(separator="-")
+        for name in ("SM_Crate-low", "SM_Crate-low-LOD1", "UCX_SM_Crate_01", "UCX_SM_Crate-low_02"):
+            helpers.cube(name)
+        lines = self.export()
+        self.assertEqual([l for l in lines if l.startswith(("SKIP ", "WARN "))], [])
+        self.assertEqual(self.files(), ["Crate/SM_Crate-LOD1.fbx", "Crate/SM_Crate.fbx"])
+        self.assertEqual(sorted(helpers.import_fbx(self.path("Crate/SM_Crate.fbx"))),
+                         ["SM_Crate", "UCX_SM_Crate_01", "UCX_SM_Crate_02"])
+
+    def test_a_high_is_known_by_your_own_suffix(self):
+        self.convention(low_suffix="lowres", high_suffix="highres")
+        col = helpers.add_collection("Crate")
+        for name in ("lid_lowres", "lid_highres"):
+            helpers.cube(name, col=col)
+        lines = self.export(group_by="COLLECTION")
+        self.assertIn("SKIP lid_highres: high poly by its name (highs off in this preset)", lines)
 
 
 class ExplodedPairs(helpers.SceneTest):

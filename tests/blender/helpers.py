@@ -103,6 +103,14 @@ class SceneTest(unittest.TestCase):
         self.folder = tempfile.mkdtemp(prefix="om3d_asset_prep_")
         self.addCleanup(shutil.rmtree, self.folder, ignore_errors=True)
 
+    def convention(self, **settings):
+        """Change the naming convention in the add-on preferences, for this test only."""
+        p = prefs()
+        for key, value in settings.items():
+            self.assertIn(key, p.bl_rna.properties)
+            setattr(p, key, value)
+            self.addCleanup(p.property_unset, key)
+
     def fix(self, **settings):
         """Run Fix like the panel does. Settings are the panel's own (fix_transforms...)."""
         for key, value in settings.items():

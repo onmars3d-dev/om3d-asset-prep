@@ -724,10 +724,11 @@ def _fix_names(objects, opt, rep):
         own = bake.own_collections(bpy.context.scene)
         counter = {}
         # lows first, so a high can see which parts have a low
-        for obj in sorted(meshes, key=lambda o: naming.role_from_name(o.name) == "high"):
+        for obj in sorted(meshes, key=lambda o: naming.role_from_name(conv.plain_words(o.name)) == "high"):
             base, lod = naming.split_lod(naming.strip_dup_suffix(obj.name))
             if naming.is_collision_name(base) or conv.matches(base):
                 continue
+            base = conv.plain_words(base)
             tail = f"{conv.sep or '_'}LOD{lod}" if lod else ""
             asset = _asset_for(obj, opt, conv, own)
             role = naming.role_from_name(base)

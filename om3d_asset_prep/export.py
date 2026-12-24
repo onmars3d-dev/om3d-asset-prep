@@ -7,6 +7,7 @@ asset to the origin, exports the copies, and deletes them again. Originals whose
 names the copies need are renamed for the moment of export and put back.
 """
 import os
+import re
 import time
 from dataclasses import dataclass, field
 
@@ -173,7 +174,7 @@ def plan(context, objects, conv, s, scene_report=None):
     for obj in objects:
         info, lod, base = _parse(conv, obj.name)
         named = info is not None and info["role"] is not None
-        role = info["role"] if named else naming.role_from_name(base)
+        role = info["role"] if named else naming.role_from_name(conv.plain_words(base))
         left_out = role == "high" and not s.include_high
         if obj.type != "MESH":
             why = None if left_out and named else _not_a_mesh(obj, dg)
@@ -254,9 +255,8 @@ def plan(context, objects, conv, s, scene_report=None):
             if lod == 0 and s.collision:
                 for c in g["col"]:
                     n = naming.strip_dup_suffix(c.name)
-                    if s.strip_low:
-                        n = n.replace(f"{sep}{conv.low or 'low'}{sep}", sep)
-                        n = conv.strip_low(n)
+                    if s.strip_low:   # UCX_SM_Crate_low_01 goes with the mesh SM_Crate
+                        n = re.sub(rf"{re.escape(sep + (conv.low or 'low'))}(?=[\W_]|$)", "", n)
                     f.items.append(Item(c, n))
             f.tris = sum(tri_count(i.obj, dg) for i in f.items)
             job.files.append(f)

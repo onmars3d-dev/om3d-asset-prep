@@ -196,6 +196,39 @@ class SplitLod(unittest.TestCase):
     def test_no_suffix_is_lod_zero(self):
         self.assertEqual(naming.split_lod("SM_Crate_low"), ("SM_Crate_low", 0))
 
+    def test_with_any_separator(self):
+        self.assertEqual(naming.split_lod("SM_Crate-low-LOD1"), ("SM_Crate-low", 1))
+        self.assertEqual(naming.split_lod("crate LOD2"), ("crate", 2))
+
+
+class OwnSuffixes(unittest.TestCase):
+    """Low Suffix and High Suffix from the preferences count as low and high words."""
+
+    def plain(self, name, low="lowres", high="highres"):
+        return naming.Convention(low=low, high=high).plain_words(name)
+
+    def test_they_become_the_plain_words(self):
+        for name, plain in (("crate_lid_highres", "crate_lid_high"), ("Crate Lid LowRes.001", "Crate Lid low.001"),
+                            ("lid_highres_bolts", "lid_high_bolts"), ("lid_highres01", "lid_high01")):
+            with self.subTest(name=name):
+                self.assertEqual(self.plain(name), plain)
+
+    def test_other_names_stay_as_they_are(self):
+        for name in ("lid_high", "superhighres", "HighResolution_low", "lid"):
+            with self.subTest(name=name):
+                self.assertEqual(self.plain(name), name)
+
+    def test_the_last_one_counts(self):
+        self.assertEqual(self.plain("H_Beam_L", "L", "H"), "H_Beam_low")
+
+    def test_suffixes_that_differ_only_in_case(self):
+        self.assertEqual(self.plain("lid_LO", "lo", "LO"), "lid_high")
+        self.assertEqual(self.plain("lid_lo", "lo", "LO"), "lid_low")
+        self.assertEqual(self.plain("lid_Lo", "lo", "LO"), "lid_low")
+
+    def test_an_asset_name_without_them(self):
+        self.assertEqual(naming.Convention(high="highres").asset_token("SM_Crate highres"), "Crate")
+
 
 class ConventionExtras(unittest.TestCase):
     def test_strip_low_removes_only_a_trailing_low(self):
@@ -209,6 +242,11 @@ class ConventionExtras(unittest.TestCase):
 
     def test_collision_asset_without_the_prefix_is_unknown(self):
         self.assertIsNone(CONV.collision_asset("UCX_Crate_01"))
+
+    def test_collision_asset_with_another_separator(self):
+        conv = naming.Convention(sep="-")
+        self.assertEqual(conv.collision_asset("UCX_SM_Crate-Lid_01"), "Crate")
+        self.assertEqual(conv.collision_asset("UCX_SM_Crate_01"), "Crate")   # Unreal's own _01
 
     def test_convention_round_trip(self):
         self.assertEqual(CONV.make("Crate", "Lid", "high", "Bolts"), "SM_Crate_Lid_high_Bolts")

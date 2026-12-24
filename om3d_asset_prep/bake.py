@@ -621,7 +621,7 @@ def plan_names(lows, highs, conv, asset, keep_names=True):
             plan.unmatched.append(m)
         else:
             by_low[m.low].append(m)
-    _fill_empty_lows(lows, by_low)
+    _fill_empty_lows(lows, by_low, conv)
     moving = {o for o in lows + [m.high for m in matches if m.low is not None] if not o.library}
     taken = {o.name for o in bpy.data.objects if o not in moving}
     used = set()
@@ -644,7 +644,7 @@ def plan_names(lows, highs, conv, asset, keep_names=True):
             continue
         if keep_names:
             part = ((info["part"] or info["asset"]) if info
-                    else naming.part_from_name(name, conv.prefix or "", asset))
+                    else naming.part_from_name(conv.plain_words(name), conv.prefix or "", asset))
         if info and not info["part"] and part.lower() == asset.lower() and free_pair(None):
             part = None   # a one-piece prop that already fits the convention
         else:
@@ -659,6 +659,11 @@ def plan_names(lows, highs, conv, asset, keep_names=True):
     return plan
 
 
+def _tag(m, low, conv):
+    """The words in the name of a high that its low doesn't have."""
+    return naming.tag_from_name(conv.plain_words(m.high.name), conv.plain_words(low.name))
+
+
 def _name_highs(entry, matches, conv, asset, part, free, used):
     """Give each high matched to this low its name. The main high is the untagged one with
     the biggest box; the rest get a tag."""
@@ -666,7 +671,7 @@ def _name_highs(entry, matches, conv, asset, part, free, used):
         b = world_bounds([m.high])
         d = b[1] - b[0]
         return d.x * d.y * d.z + d.length * 1e-6
-    tags = {m: naming.tag_from_name(m.high.name, entry.low.name) for m in matches}
+    tags = {m: _tag(m, entry.low, conv) for m in matches}
     untagged = sorted([m for m in matches if not tags[m]], key=vol, reverse=True)
     tagged = sorted([m for m in matches if tags[m]], key=lambda m: m.high.name)
     extra = 1
@@ -687,7 +692,7 @@ def _name_highs(entry, matches, conv, asset, part, free, used):
         entry.highs.append((m, name))
 
 
-def _fill_empty_lows(lows, by_low, ratio=3.0):
+def _fill_empty_lows(lows, by_low, conv, ratio=3.0):
     """A low left with no high takes an extra (untagged) high from a low that has two or
     more, when that high sits nearly as close to it. Marked as a close call to review."""
     for lo in lows:
@@ -695,7 +700,7 @@ def _fill_empty_lows(lows, by_low, ratio=3.0):
             continue
         best = None
         for other, ms in by_low.items():
-            untagged = [m for m in ms if not naming.tag_from_name(m.high.name, other.name)]
+            untagged = [m for m in ms if not _tag(m, other, conv)]
             if len(untagged) < 2:
                 continue
             for m in untagged:

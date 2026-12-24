@@ -41,7 +41,7 @@ BLENDER_DEFAULTS = re.compile(
 _ROLE_WORD = re.compile(r"(?i)^(low|lo|lp|lowpoly|high|hi|hp|highpoly)$")
 _HIGH_WORD = re.compile(r"(?i)(?<![a-z])(highpoly|high|hi|hp)(?![a-z])")
 _NUMBER = re.compile(r"^\d+$")
-_LOD = re.compile(r"^(?P<base>.+?)[_.]LOD(?P<n>\d+)$", re.IGNORECASE)
+_LOD = re.compile(r"^(?P<base>.+?)[\W_]LOD(?P<n>\d+)$", re.IGNORECASE)
 _UNSAFE_ON_DISK = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
 # Latin letters that Unicode doesn't split into a plain letter and an accent.
@@ -230,9 +230,24 @@ class Convention:
                 bits.append(tag)
         return self.prefix + sep.join(bits)
 
+    def plain_words(self, name):
+        """An old name with your own low or high suffix as the plain word, which the functions
+        above know: 'lid_HighRes_bolts' -> 'lid_high_bolts' when High Suffix is 'highres'.
+        Only the last one in the name counts."""
+        _sep, low, high = self._parts()
+        letter = r"[^\W\d_]"
+        found = [*re.finditer(rf"(?<!{letter})(?:{re.escape(low)}|{re.escape(high)})(?!{letter})",
+                              name, re.IGNORECASE)]
+        if not found:
+            return name
+        start, end = found[-1].span()
+        word = name[start:end]
+        is_low = word == low or word != high and word.lower() == low.lower()   # can be lo and LO
+        return name[:start] + ("low" if is_low else "high") + name[end:]
+
     def asset_token(self, text):
         """<Asset> from the name of a collection or from what was typed: 'SM_crate_low' -> 'Crate'."""
-        return token(without_prefix(text, self.prefix))
+        return token(self.plain_words(without_prefix(text, self.prefix)))
 
     def strip_low(self, name):
         """'SM_Crate_low' -> 'SM_Crate'. Other names come back unchanged."""
@@ -245,7 +260,8 @@ class Convention:
         rest = name[4:]
         if not rest.startswith(self.prefix):
             return None
-        return rest[len(self.prefix):].split(self.sep or "_")[0] or None
+        asset = re.match(TOKEN, rest[len(self.prefix):])
+        return asset.group() if asset else None
 
     def describe(self):
         sep, low, high = self._parts()

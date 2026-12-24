@@ -110,6 +110,34 @@ class PrefixInTheAssetName(RenameTest):
                     bpy.data.objects.remove(obj)
 
 
+class OwnConvention(RenameTest):
+    """Other suffixes or another separator in the add-on preferences."""
+
+    def test_rename_to_convention_knows_your_own_suffixes(self):
+        self.convention(low_suffix="lowres", high_suffix="highres")
+        self.assertEqual(self.rename(["lid_lowres", "lid_highres", "crate_lid_HighRes_bolts"]),
+                         {"lid_lowres": "SM_Crate_Lid_lowres", "lid_highres": "SM_Crate_Lid_highres",
+                          "crate_lid_HighRes_bolts": "SM_Crate_Lid_highres_Bolts"})
+
+    def test_name_pairs_knows_your_own_suffixes(self):
+        self.convention(low_suffix="lowres", high_suffix="highres")
+        st = self.scene.om3d_bake_prep
+        st.name_low, st.name_high = helpers.add_collection("Crate lowres"), helpers.add_collection("Crate highres")
+        low = helpers.cube("lid_lowres", col=st.name_low)
+        high = helpers.cube("lid_highres", col=st.name_high)
+        bolts = helpers.cube("lid_highres_bolts", size=1.05, col=st.name_high)
+        helpers.update()
+        bpy.ops.om3d.bake_name_apply()
+        self.assertEqual([o.name for o in (low, high, bolts)],
+                         ["SM_Crate_Lid_lowres", "SM_Crate_Lid_highres", "SM_Crate_Lid_highres_Bolts"])
+
+    def test_the_names_of_lods_pass_the_check_whatever_the_separator(self):
+        self.convention(separator="-")
+        names = {"lid": "SM_Crate-Lid-low", "lid_LOD1": "SM_Crate-Lid-low-LOD1"}
+        self.assertEqual(self.rename(list(names)), names)
+        self.assertNotIn("name_convention", report.run(bpy.context, "ALL")["issues"])
+
+
 class RenameAfterBakeGroups(helpers.SceneTest):
     """Make Bake Groups puts an object in a second collection, named after its pair."""
 
