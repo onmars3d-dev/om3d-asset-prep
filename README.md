@@ -63,7 +63,7 @@ How the list works:
 
 Also in the panel:
 
-- **Explode** spreads the pairs out along X, Y or Z so their bakes can't bleed into each other. Boolean cutters and mirror objects that only one pair uses move along with it. Reset puts everything back exactly where it was. A pair stays where it is when one of its objects has constraints, is animated or is a library override, or when its cutter also cuts something else. Explode tells you which one.
+- **Explode** spreads the pairs out along X, Y or Z so their bakes can't bleed into each other. Boolean cutters and mirror objects that only one pair uses move along with it. Reset puts everything back exactly where it was. A pair stays where it is when one of its objects has constraints, is animated, is a library override or has a scale of 0, or when its cutter also cuts something else. Explode tells you which one. A mirror object that several pairs share stays behind.
 - **Make Bake Groups** puts each pair in its own collection, named for its Marmoset bake group.
 - **Export for Baking** writes a low and a high FBX per asset for Marmoset Toolbag or Substance Painter, with an option to triangulate the low. Extra highs are joined into one `_high` mesh in the bake file so name matching always finds them.
 
@@ -96,6 +96,7 @@ Every button is a regular Blender operator (`om3d.scene_prep_check`, `om3d.scene
 - Overlapping UVs and overlapping faces are the slowest checks. Live mode skips them on meshes over 5000 faces and keeps the last result. Use the refresh icon to re-check.
 - On meshes over 50,000 faces Live only follows scale, rotation, names and materials. The mesh issues stay as they were, and a line in the panel tells you to run Check Scene again.
 - Batch Export only writes meshes. Curves, text and collection instances are listed as skipped until you convert them. Instances from Geometry Nodes or particles are not in the file either, and you get a warning when an object has them.
+- Explode and Reset work in Edit Mode too, but Blender's Ctrl+Z doesn't take them back there. Press Reset after Explode instead.
 - FBX is the only export format for now.
 
 ## About this tool
