@@ -302,3 +302,22 @@ class MeshDataNames(RenameTest):
         name, lines = self.mesh_name(other.data)
         self.assertEqual((name, other.data.name), ("Box", "SM_Crate_low"))
         self.assertIn("already exists", lines)
+
+
+class NamePairsPreview(helpers.SceneTest):
+    def test_a_name_that_stays_the_same_has_no_was_line(self):
+        cols = {n: helpers.add_collection(n) for n in ("Lows", "Highs")}
+        helpers.cube("SM_Crate_low", col=cols["Lows"])
+        helpers.cube("thing", col=cols["Highs"])
+        st = self.scene.om3d_bake_prep
+        st.name_low, st.name_high, st.name_asset, st.show_naming = cols["Lows"], cols["Highs"], "Crate", True
+        helpers.update()
+        bpy.ops.om3d.bake_name_preview()
+        layout = mock.MagicMock()
+        for draw in ("box", "column", "row"):
+            getattr(layout, draw).return_value = layout
+        bake_ops.draw_naming(layout, st)
+        labels = [c.kwargs["text"] for c in layout.label.call_args_list]
+        self.assertIn("SM_Crate_low", labels)
+        self.assertNotIn("      was SM_Crate_low", labels)
+        self.assertIn("         was thing", labels)

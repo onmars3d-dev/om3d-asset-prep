@@ -551,7 +551,7 @@ def draw_naming(layout, state):
             col.separator()
             r = col.row(align=True)
             r.label(text=row.new or f"{row.old} (linked, not renamed)", icon="MESH_PLANE")
-            if row.new and not renamed:
+            if row.new not in ("", row.old) and not renamed:
                 col.label(text=f"      was {row.old}")
             if row.highs == 0:
                 col.label(text="      no high matched", icon="UNLINKED")
@@ -562,7 +562,7 @@ def draw_naming(layout, state):
             op = r.operator("om3d.bake_select", text="", icon="RESTRICT_SELECT_OFF", emboss=False)
             op.what = "NAME"
             op.name = row.new if row.new and renamed else row.old
-            if row.new and not renamed:
+            if row.new not in ("", row.old) and not renamed:
                 col.label(text=f"         was {row.old}")
             if row.close_to:
                 col.label(text=f"         matched, but also close to {row.close_to}: worth a look")
