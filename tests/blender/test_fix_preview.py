@@ -1,0 +1,131 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Preview lists what Fix will do, line by line, also when one fix decides what the next one
+finds. And it changes nothing."""
+import bpy
+
+import helpers
+
+
+class PreviewTest(helpers.SceneTest):
+    def parent(self, child, parent):
+        child.parent = parent
+        return child
+
+    def empty(self, name, scale=(1, 1, 1), rotation=(0, 0, 0)):
+        obj = helpers.add_object(name, None)
+        obj.scale, obj.rotation_euler = scale, rotation
+        return obj
+
+    def scene_values(self):
+        """All that Fix could change, by object name."""
+        helpers.update()
+        return {o.name: (o.parent, tuple(map(tuple, o.matrix_parent_inverse)), tuple(o.location),
+                         tuple(o.rotation_euler), tuple(o.scale), tuple(map(tuple, o.matrix_world)),
+                         o.data and (o.data.name, [tuple(v.co) for v in o.data.vertices]))
+                for o in bpy.data.objects}
+
+    def check(self, expected, **settings):
+        """Preview and Fix both report these lines."""
+        self.prep.scope = "ALL"
+        for key in self.prep.bl_rna.properties.keys():
+            if key.startswith("fix_") and self.prep.bl_rna.properties[key].type == "BOOLEAN":
+                setattr(self.prep, key, settings.get(key, False))
+        self.prep.fix_origin = settings.get("fix_origin", "KEEP")
+        before = self.scene_values()
+        bpy.ops.om3d.scene_prep_fix(dry_run=True)
+        self.assertEqual(self.prep.fix_lines.split("\n"), expected)
+        self.assertEqual(self.scene_values(), before)
+        bpy.ops.om3d.scene_prep_fix()
+        self.assertEqual(self.prep.fix_lines.split("\n"), expected)
+
+
+class AppliedToTheParentFirst(PreviewTest):
+    """Applying a parent's scale hands it to its children, who then have a scale to apply."""
+
+    def test_children_and_grandchildren(self):
+        a, b, c = (helpers.cube(f"SM_{n}_low", (0, 0, 1)) for n in "ABC")
+        self.parent(b, a), self.parent(c, b)
+        a.scale = (2, 2, 2)
+        self.check([f"Transforms: SM_{n}_low: applied scale" for n in "ABC"], fix_transforms=True)
+
+    def test_a_child_that_makes_up_for_its_parent(self):
+        a, b = helpers.cube("SM_A_low"), helpers.cube("SM_B_low")
+        self.parent(b, a)
+        a.scale, b.scale = (2, 2, 2), (0.5, 0.5, 0.5)
+        self.check(["Transforms: SM_A_low: applied scale"], fix_transforms=True)
+
+    def test_a_skewed_child_keeps_its_own_values(self):
+        a, b = helpers.cube("SM_A_low"), helpers.cube("SM_B_low")
+        self.parent(b, a)
+        a.scale, b.rotation_euler = (1, 1, 3), (0.5, 0, 0)
+        self.check(["Transforms: SM_A_low: applied scale", "Transforms: SM_B_low: applied rotation"],
+                   fix_transforms=True)
+
+    def test_a_child_that_becomes_mirrored(self):
+        a, b = helpers.cube("SM_A_low"), helpers.cube("SM_B_low")
+        self.parent(b, a)
+        a.scale = (-1, 1, 1)
+        self.check([f"Transforms: SM_{n}_low: applied scale, flipped normals back (was mirrored)" for n in "AB"],
+                   fix_transforms=True, fix_negative=True)
+
+
+class GroupEmpties(PreviewTest):
+    """What an FBX import often looks like: scaled and turned empties around plain meshes."""
+
+    def test_the_children_get_the_transform_of_the_empty(self):
+        outer, inner = self.empty("Outer", (0.01, 0.01, 0.01)), self.empty("Inner", rotation=(1.5, 0, 0))
+        self.parent(inner, outer)
+        for name, group in (("SM_A_low", inner), ("SM_B_low", inner), ("SM_C_low", outer)):
+            self.parent(helpers.cube(name), group)
+        shared = self.parent(helpers.cube("SM_D_low"), inner)
+        shared.data = bpy.data.objects["SM_C_low"].data
+        self.check(["Hierarchy: removed empty Inner, kept its 3 child(ren) in place",
+                    "Hierarchy: removed empty Outer, kept its 4 child(ren) in place",
+                    "Transforms: SM_A_low: applied rotation and scale",
+                    "Transforms: SM_B_low: applied rotation and scale",
+                    "Skipped, transforms: SM_C_low (mesh shared with 1 other object(s))",
+                    "Skipped, transforms: SM_D_low (mesh shared with 1 other object(s))"],
+                   fix_empty_parents=True, fix_transforms=True)
+
+    def test_the_name_of_an_empty_comes_free(self):
+        self.parent(helpers.cube("SM_Crate_low.001"), self.empty("SM_Crate_low"))
+        self.check(["Hierarchy: removed empty SM_Crate_low, kept its 1 child(ren) in place",
+                    "Names: SM_Crate_low.001 -> SM_Crate_low"],
+                   fix_empty_parents=True, fix_strip_dup=True)
+
+    def test_flatten_goes_on_from_there(self):
+        body = helpers.cube("SM_Body_low")
+        self.parent(helpers.cube("SM_Lid_low"), self.empty("Loose"))
+        self.parent(helpers.cube("SM_Knob_low"), self.parent(self.empty("On body"), body))
+        self.check(["Hierarchy: removed empty On body, kept its 1 child(ren) in place",
+                    "Hierarchy: removed empty Loose, kept its 1 child(ren) in place",
+                    "Hierarchy: unparented SM_Knob_low from SM_Body_low"],
+                   fix_empty_parents=True, fix_flatten=True)
+
+    def test_an_empty_on_a_vertex_no_longer_holds_the_mesh(self):
+        body = helpers.cube("SM_Body_low")
+        body.scale = (2, 2, 2)
+        empty = self.parent(self.empty("On a vertex"), body)
+        empty.parent_type = "VERTEX"
+        self.parent(helpers.cube("SM_Knob_low"), empty)
+        self.check(["Hierarchy: removed empty On a vertex, kept its 1 child(ren) in place",
+                    "Transforms: SM_Body_low: applied scale", "Transforms: SM_Knob_low: applied scale"],
+                   fix_empty_parents=True, fix_transforms=True)
+
+
+class Names(PreviewTest):
+    def test_a_mesh_name_that_the_object_before_gives_up(self):
+        a, b = helpers.cube("SM_A_low"), helpers.cube("SM_B_low")
+        b.data.name = "other"
+        a.data.name = "SM_B_low"
+        self.check(["Names: mesh data SM_B_low -> SM_A_low", "Names: mesh data other -> SM_B_low"],
+                   fix_data_names=True)
+
+
+class ApplyLocation(PreviewTest):
+    def test_the_origin_moves_away_before_it_is_set(self):
+        helpers.prefs().apply_location = True
+        self.addCleanup(helpers.prefs().property_unset, "apply_location")
+        helpers.cube("SM_A_low", (3, 0, 0))
+        self.check(["Transforms: SM_A_low: applied location", "Origins: SM_A_low: origin to bounds center"],
+                   fix_transforms=True, fix_origin="BOUNDS")

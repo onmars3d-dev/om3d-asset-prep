@@ -24,7 +24,7 @@ from . import custom_normals
 from . import mesh_checks
 from . import naming
 from . import turned_off
-from .placing import FLAT, constrained, depth, flat, used_objects
+from .placing import FLAT, constrained, flat, used_objects
 
 STEPS = (
     ("hierarchy", "Hierarchy"),
@@ -262,35 +262,26 @@ def _animated(obj):
     return ad is not None and bool(ad.action or ad.nla_tracks or ad.drivers)
 
 
-def _why_animated(obj):
+def _why_animated(obj, layout):
     """Why obj's transform must stay as it is, or '' when nothing on it or right under it
     is animated."""
     if _animated(obj):
         return "animated"
-    child = next((c for c in obj.children if _animated(c)), None)
+    child = next((c for c in layout.children(obj) if _animated(c)), None)
     return f"its child {child.name} is animated" if child is not None else ""
 
 
-def _why_held(obj, lost):
+def _why_held(obj, layout):
     """Why something else than obj's own values and its parent's transform decides where obj
     or a child is, or ''. New values would then move it."""
-    if obj in lost:
+    if obj in layout.lost:
         return turned_off.REASON
     if constrained(obj):
         return "has constraints"
-    if obj.parent is not None and obj.parent_type.startswith("VERTEX"):
+    if layout.parent(obj) is not None and obj.parent_type.startswith("VERTEX"):
         return "parented to a vertex"
-    child = next((c for c in obj.children if c.parent_type.startswith("VERTEX")), None)
+    child = next((c for c in layout.children(obj) if c.parent_type.startswith("VERTEX")), None)
     return f"its child {child.name} is parented to a vertex" if child is not None else ""
-
-
-def _follows_animation(obj):
-    p = obj.parent
-    while p is not None:
-        if _animated(p):
-            return True
-        p = p.parent
-    return False
 
 
 def _why_shape_changes(obj, scaled, referenced):
@@ -317,28 +308,94 @@ def _skewed(matrix):
     return any(abs(back[i][j] - m[i][j]) > size * 1e-4 for i in range(3) for j in range(3))
 
 
-def _set_world_keep_children(obj, new_world):
-    """Give obj a new world matrix without moving any of its children."""
-    old_world = obj.matrix_world.copy()
-    kids = [(c, c.matrix_world.copy()) for c in obj.children]
-    obj.matrix_world = new_world
-    undo = new_world.inverted_safe()
-    for c, mw in kids:
-        inverse = c.matrix_parent_inverse.copy()
-        if (c.parent_type in {"OBJECT", "ARMATURE"}
-                and (c.constraints or _skewed((new_world @ inverse).inverted_safe() @ mw))):
-            # setting matrix_world would straighten a skewed child, and count a constraint
-            # twice; the parent inverse leaves the child's own values alone
-            c.matrix_parent_inverse = undo @ old_world @ inverse
+class _Layout:
+    """Parents and transforms after the steps so far. Fix changes the scene and reads it back.
+    A Preview must leave the scene alone, so what each step would have done is noted here, and
+    the next step goes on from that."""
+
+    def __init__(self, dry_run):
+        self.dry_run = dry_run
+        self.lost = turned_off.refresh(bpy.context)   # objects whose place can't be worked out
+        self.removed = set()   # Preview: empties that would be gone
+        self.noted = {}        # Preview: {object: (parent, parent inverse, basis, world matrix)}
+        self.kids = {}         # {parent: its children, as the keys of a dict}
+        for o in bpy.data.objects:
+            self.kids.setdefault(o.parent, {})[o] = None
+
+    def _values(self, obj):
+        return self.noted.get(obj) or (obj.parent, obj.matrix_parent_inverse.copy(),
+                                       obj.matrix_basis.copy(), obj.matrix_world.copy())
+
+    def parent(self, obj):
+        return self.noted[obj][0] if obj in self.noted else obj.parent
+
+    def children(self, obj):
+        return list(self.kids.get(obj, ()))
+
+    def basis(self, obj):
+        return self._values(obj)[2]
+
+    def world(self, obj):
+        return self._values(obj)[3]
+
+    def parents(self, obj):
+        """All parents above obj, the nearest one first."""
+        out = []
+        while (obj := self.parent(obj)) is not None:
+            out.append(obj)
+        return out
+
+    def depth(self, obj):
+        return len(self.parents(obj))
+
+    def set_parent(self, obj, new_parent):
+        """Give obj another parent, or None, without moving it."""
+        del self.kids[self.parent(obj)][obj]
+        self.kids.setdefault(new_parent, {})[obj] = None
+        world = self.world(obj)
+        inverse = self.world(new_parent).inverted_safe() if new_parent else Matrix()
+        if self.dry_run:
+            self.noted[obj] = new_parent, inverse, world, world
+            return
+        obj.parent = new_parent
+        obj.matrix_parent_inverse = inverse
+        obj.matrix_world = world
+
+    def remove(self, obj):
+        del self.kids[self.parent(obj)][obj]
+        if self.dry_run:
+            self.removed.add(obj)
         else:
-            c.matrix_world = mw
+            bpy.data.objects.remove(obj, do_unlink=True)
+
+    def set_world(self, obj, new_world):
+        """Give obj a new world matrix without moving any of its children."""
+        parent, inverse, basis, old_world = self._values(obj)
+        kids = [(c, *self._values(c)[1:]) for c in self.children(obj)]
+        undo = new_world.inverted_safe()
+        if self.dry_run:
+            self.noted[obj] = parent, inverse, basis @ old_world.inverted_safe() @ new_world, new_world
+        else:
+            obj.matrix_world = new_world
+        for c, inverse, basis, world in kids:
+            new_basis = (new_world @ inverse).inverted_safe() @ world
+            if c.parent_type in {"OBJECT", "ARMATURE"} and (c.constraints or _skewed(new_basis)):
+                # setting matrix_world would straighten a skewed child, and count a constraint
+                # twice; the parent inverse leaves the child's own values alone
+                inverse = undo @ old_world @ inverse
+                if not self.dry_run:
+                    c.matrix_parent_inverse = inverse
+            else:
+                basis = new_basis
+                if not self.dry_run:
+                    c.matrix_world = world
+            if self.dry_run:
+                self.noted[c] = obj, inverse, basis, world
 
 
-def _reparent_keep_world(obj, new_parent):
-    mw = obj.matrix_world.copy()
-    obj.parent = new_parent
-    obj.matrix_parent_inverse = new_parent.matrix_world.inverted_safe() if new_parent else Matrix()
-    obj.matrix_world = mw
+def _left(objects, layout):
+    """The objects that weren't removed as a group empty."""
+    return [o for o in objects if o not in layout.removed and _alive(o)]
 
 
 def _single_user_mesh(obj, rep, step):
@@ -370,17 +427,18 @@ def _edit_bmesh(me, fn):
 # steps
 # --------------------------------------------------------------------------
 
-def _fix_hierarchy(objects, opt, rep, lost):
+def _fix_hierarchy(objects, opt, rep, layout):
     if opt.remove_empty_parents:
         empties = {o for o in objects if o.type == "EMPTY" and o.children}
         empties |= {o.parent for o in objects if o.parent is not None and o.parent.type == "EMPTY"}
         scope = set(objects)
         referenced = _referenced_objects() if empties else set()
-        for e in sorted(empties, key=depth, reverse=True):
+        for e in sorted(empties, key=layout.depth, reverse=True):
+            kids = layout.children(e)
             if _linked(e):
                 rep.skip("hierarchy", f"{e.name} (linked from a library)")
                 continue
-            if e not in scope and any(c not in scope for c in e.children):
+            if e not in scope and any(c not in scope for c in kids):
                 rep.skip("hierarchy", f"{e.name} (has children outside the scope)")
                 continue
             if e in referenced:
@@ -392,49 +450,47 @@ def _fix_hierarchy(objects, opt, rep, lost):
             if e.instance_type == "COLLECTION":
                 rep.skip("hierarchy", f"{e.name} (collection instance)")
                 continue
-            why = _why_animated(e)
+            why = _why_animated(e, layout)
             if why:
                 rep.skip("hierarchy", f"{e.name} ({why})")
                 continue
             if e.constraints:
                 rep.skip("hierarchy", f"{e.name} (has constraints)")
                 continue
-            if e in lost:
+            if e in layout.lost:
                 rep.skip("hierarchy", f"{e.name} ({turned_off.REASON})")
                 continue
-            held = next((c for c in e.children if constrained(c)), None)
+            held = next((c for c in kids if constrained(c)), None)
             if held is not None:
                 rep.skip("hierarchy", f"{e.name} (its child {held.name} has constraints)")
                 continue
-            skewed = next((c for c in e.children if _skewed(c.matrix_world)), None)
+            skewed = next((c for c in kids if _skewed(c.matrix_world)), None)
             if skewed is not None:
                 rep.skip("hierarchy", f"{e.name} (its uneven scale skews {skewed.name})")
                 continue
-            n = len(e.children)
-            rep.change("hierarchy", f"removed empty {e.name}, kept its {n} child(ren) in place")
-            if not rep.dry_run:
-                for c in list(e.children):
-                    _reparent_keep_world(c, e.parent)
-                bpy.data.objects.remove(e, do_unlink=True)
+            rep.change("hierarchy", f"removed empty {e.name}, kept its {len(kids)} child(ren) in place")
+            for c in kids:
+                layout.set_parent(c, layout.parent(e))
+            layout.remove(e)
     if opt.flatten:
-        for o in sorted([o for o in objects if _alive(o)], key=depth, reverse=True):
-            if o.parent is not None and not _linked(o):
+        for o in sorted(_left(objects, layout), key=layout.depth, reverse=True):
+            parents = layout.parents(o)
+            if parents and not _linked(o):
                 if _animated(o):
                     rep.skip("hierarchy", f"{o.name} (animated)")
                     continue
-                if _follows_animation(o):
+                if any(_animated(p) for p in parents):
                     rep.skip("hierarchy", f"{o.name} (follows an animated parent)")
                     continue
-                if o in lost or constrained(o):
-                    why = turned_off.REASON if o in lost else "has constraints"
+                if o in layout.lost or constrained(o):
+                    why = turned_off.REASON if o in layout.lost else "has constraints"
                     rep.skip("hierarchy", f"{o.name} ({why})")
                     continue
                 if _skewed(o.matrix_world):
                     rep.skip("hierarchy", f"{o.name} (skewed by the uneven scale of a parent)")
                     continue
-                rep.change("hierarchy", f"unparented {o.name} from {o.parent.name}")
-                if not rep.dry_run:
-                    _reparent_keep_world(o, None)
+                rep.change("hierarchy", f"unparented {o.name} from {parents[0].name}")
+                layout.set_parent(o, None)
 
 
 def _fix_mesh(meshes, opt, rep):
@@ -524,32 +580,31 @@ def _fix_mesh(meshes, opt, rep):
             rep.change("mesh", f"{obj.name}: " + ", ".join(notes))
 
 
-def _fix_transforms(meshes, opt, rep, lost):
+def _fix_transforms(meshes, opt, rep, layout):
     if not opt.transforms:
         return
     referenced = _referenced_objects(TRIED_FIRST)
     # parents first: what is applied to a parent moves on to its children
-    for _depth, objs in groupby(sorted(meshes, key=depth), key=depth):
-        plans = _transforms_to_apply(objs, opt, rep, lost, referenced)
+    for _depth, objs in groupby(sorted(meshes, key=layout.depth), key=layout.depth):
+        plans = _transforms_to_apply(objs, opt, rep, layout, referenced)
         bad = _would_change(plans)
         for obj, (matrix, mirrored, note) in plans.items():
             if obj in bad:
                 rep.skip("transforms", f"{obj.name} (used by {bad[obj]}, whose shape could change)")
                 continue
             rep.change("transforms", note)
-            if rep.dry_run:
-                continue
-            _apply_to_mesh(obj.data, matrix, mirrored)
-            _set_world_keep_children(obj, obj.matrix_world @ matrix.inverted())
+            if not rep.dry_run:
+                _apply_to_mesh(obj.data, matrix, mirrored)
+            layout.set_world(obj, obj.matrix_world @ matrix.inverted())
 
 
-def _transforms_to_apply(objs, opt, rep, lost, referenced):
+def _transforms_to_apply(objs, opt, rep, layout, referenced):
     """{object: (the matrix to move into its mesh, mirrored, line for the report)}. Lists the
     objects it leaves out as skipped."""
     eps = 1e-6
     plans = {}
     for obj in objs:
-        basis = obj.matrix_basis.copy()
+        basis = layout.basis(obj)
         loc, rot, scale = basis.decompose()
         has_rot = rot.angle > eps
         has_scale = any(abs(s - 1.0) > eps for s in scale)
@@ -558,7 +613,7 @@ def _transforms_to_apply(objs, opt, rep, lost, referenced):
             continue
         if not _single_user_mesh(obj, rep, "transforms"):
             continue
-        why = _why_animated(obj) or _why_held(obj, lost)
+        why = _why_animated(obj, layout) or _why_held(obj, layout)
         if why:
             rep.skip("transforms", f"{obj.name} ({why})")
             continue
@@ -588,7 +643,7 @@ def _transforms_to_apply(objs, opt, rep, lost, referenced):
     return plans
 
 
-def _fix_origins(meshes, opt, rep, lost):
+def _fix_origins(meshes, opt, rep, layout):
     if opt.origin == "KEEP":
         return
     referenced = _referenced_objects(TRIED_FIRST)
@@ -615,10 +670,10 @@ def _fix_origins(meshes, opt, rep, lost):
         else:
             c = (lo + hi) / 2.0
             target = Vector((c[0], c[1], lo[2] if opt.origin == "BOTTOM" else c[2]))
-        local = mw.inverted() @ target
+        local = layout.world(obj).inverted() @ target   # where the steps before leave the origin
         if local.length < 1e-6:
             continue
-        why = _why_animated(obj) or _why_held(obj, lost)
+        why = _why_animated(obj, layout) or _why_held(obj, layout)
         if why:
             rep.skip("origins", f"{obj.name} ({why})")
             continue
@@ -634,10 +689,9 @@ def _fix_origins(meshes, opt, rep, lost):
             rep.skip("origins", f"{obj.name} (used by {bad[obj]}, whose shape could change)")
             continue
         rep.change("origins", f"{obj.name}: origin to {label}")
-        if rep.dry_run:
-            continue
-        obj.data.transform(matrix, shape_keys=True)
-        _set_world_keep_children(obj, obj.matrix_world @ matrix.inverted())
+        if not rep.dry_run:
+            obj.data.transform(matrix, shape_keys=True)
+        layout.set_world(obj, layout.world(obj) @ matrix.inverted())
 
 
 def _fix_materials(meshes, opt, rep):
@@ -711,9 +765,9 @@ def _part(conv, name, asset):
     return part, whole
 
 
-def _fix_names(objects, opt, rep):
+def _fix_names(objects, opt, rep, layout):
     conv = opt.convention or naming.Convention()
-    taken = set(bpy.data.objects.keys())
+    taken = set(bpy.data.objects.keys()).difference(o.name for o in layout.removed)
     planned = {}
 
     def free(name, current):
@@ -769,17 +823,20 @@ def _fix_names(objects, opt, rep):
             if not rep.dry_run:
                 bpy.data.objects[old].name = new
     if opt.match_data_names:
+        by_name = {me.name: me for me in bpy.data.meshes if me.library is None}
         for obj in meshes:
             name = planned.get(obj.name, obj.name) if rep.dry_run else obj.name
             me = obj.data
             if _other_users(me) != 0 or me.name == name:
                 continue
-            other = bpy.data.meshes.get((name, None))            # None: not from a library
+            other = by_name.get(name)
             spare = other is not None and other.users == 0       # left over from a deleted object
             if other is not None and other != me and not spare:
                 rep.skip("names", f"mesh data of {name} (a mesh called {name} already exists)")
                 continue
             rep.change("names", f"mesh data {me.name} -> {name}")
+            del by_name[me.name]
+            by_name[name] = me
             if not rep.dry_run:
                 if spare:
                     other.name = f"{name}_unused"
@@ -790,13 +847,13 @@ def run_fixes(objects, opt, dry_run=False):
     """Apply (or with dry_run, plan) the chosen fixes. Returns a Report."""
     rep = Report(dry_run)
     objects = [o for o in objects if o is not None]
-    lost = turned_off.refresh(bpy.context)
-    _fix_hierarchy(objects, opt, rep, lost)
-    alive = objects if dry_run else [o for o in objects if _alive(o)]
-    meshes = [o for o in alive if o.type == "MESH"]
+    layout = _Layout(dry_run)
+    _fix_hierarchy(objects, opt, rep, layout)
+    left = _left(objects, layout)
+    meshes = [o for o in left if o.type == "MESH"]
     _fix_mesh(meshes, opt, rep)
-    _fix_transforms(meshes, opt, rep, lost)
-    _fix_origins(meshes, opt, rep, lost)
+    _fix_transforms(meshes, opt, rep, layout)
+    _fix_origins(meshes, opt, rep, layout)
     _fix_materials(meshes, opt, rep)
-    _fix_names(alive, opt, rep)
+    _fix_names(left, opt, rep, layout)
     return rep
