@@ -7,10 +7,11 @@ import time
 import timeit
 import types
 import unittest
+from unittest import mock
 
 import bmesh
 import bpy
-from mathutils import Matrix
+from mathutils import Matrix, Vector
 
 import helpers
 from om3d_asset_prep import bake
@@ -158,6 +159,14 @@ class HighlightRedraw(helpers.SceneTest):
         scan = min(timeit.repeat(lambda: [o.name for o in self.scene.objects], number=1, repeat=3))
         self.assertLess(cost, scan * 10)
 
+    def test_where_they_are_costs_little_more_than_going_through_them(self):
+        self.redraw_time(1500, broken=True)
+        view = types.SimpleNamespace(scene=self.scene, space_data=None)
+        names = overlay._visible_names(view)
+        cost = min(timeit.repeat(lambda: overlay.placement(self.scene, names), number=1, repeat=5))
+        scan = min(timeit.repeat(lambda: [o.name for o in self.scene.objects], number=1, repeat=5))
+        self.assertLess(cost, scan * 8)
+
     def test_cost_grows_with_the_object_count_not_its_square(self):
         small, large = self.redraw_time(300, broken=True), self.redraw_time(2400, broken=True)
         self.assertLess(large, small * 8 * 2.5)   # 8 times the objects; squared would be 64
@@ -174,6 +183,43 @@ class HighlightRedraw(helpers.SceneTest):
         obj.hide_set(True)
         helpers.update()
         self.assertEqual(len(self.redraw()), 2)
+
+
+class HighlightRebuild(helpers.SceneTest):
+    """The highlight is built again for every step while you move an object that has one."""
+
+    def rebuild_time(self, style):
+        view = types.SimpleNamespace(scene=self.scene, space_data=None, preferences=None)
+        visible = overlay._visible_names(view)
+        with (mock.patch.object(overlay, "batch_for_shader", lambda *_: None),
+              mock.patch.object(overlay, "_get_shader", lambda: (None, True)),
+              mock.patch.object(overlay, "_style", lambda _context: style)):
+            return min(timeit.repeat(lambda: overlay._build(view, self.prep, visible), number=1, repeat=5))
+
+    def test_a_dense_mesh_is_not_gone_through_place_by_place(self):
+        bpy.ops.mesh.primitive_grid_add(x_subdivisions=100, y_subdivisions=100)
+        for loop in bpy.context.object.data.uv_layers.active.data:
+            loop.uv.x = -loop.uv.x
+        report.run(bpy.context)
+        places = overlay.CACHE["geometry"][bpy.context.object.name]["uv_flipped"]["tris"].tolist()
+        self.assertGreater(len(places), 50000)
+        one_by_one = min(timeit.repeat(lambda: [tuple(place) for place in places], number=1, repeat=5))
+        self.assertLess(self.rebuild_time("FACES"), one_by_one * 1.2)
+
+    def test_many_objects_with_little_to_highlight(self):
+        """What it takes to put the corners of three triangles per object into the scene one by one."""
+        many_cubes(1500)
+        for obj in self.scene.objects:
+            obj.data.clear_geometry()
+            obj.data.from_pydata([(0, 0, 0), (1, 0, 0), (2, 1, 0), (1, 2, 0), (0, 1, 0)], [], [(0, 1, 2, 3, 4)])
+        helpers.update()
+        report.run(bpy.context)
+        corners = [Vector((1, 2, 3))] * 9
+        one_by_one = min(timeit.repeat(
+            lambda: [[obj.matrix_world @ co for co in corners] for obj in self.scene.objects], number=1, repeat=5))
+        for style in ("FACES", "VERTS"):
+            with self.subTest(style=style):
+                self.assertLess(self.rebuild_time(style), one_by_one * 3)
 
 
 class OverlappingVerts(helpers.SceneTest):

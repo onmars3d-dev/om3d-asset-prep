@@ -78,6 +78,20 @@ class WhatTheViewportGets(helpers.SceneTest):
                          {"TRIS": 18, "LINES": 4, "POINTS": 6})
         self.assertEqual(sent["LINES"], [(20, 0, 1), (20, 0, 5), (22, 0, 1), (22, 0, 5)])
 
+    def test_a_dense_mesh_next_to_a_small_one(self):
+        """Turned, scaled and moved. Large and small pieces are worked out in two ways."""
+        bpy.ops.mesh.primitive_grid_add(x_subdivisions=8, y_subdivisions=8, location=(3, 4, 5), rotation=(0.4, 0.5, 0.6))
+        grid = bpy.context.object
+        grid.scale = (1, 2, 3)
+        for loop in grid.data.uv_layers.active.data:
+            loop.uv.x = -loop.uv.x
+        helpers.update()
+        report.run(bpy.context)
+        there = {tuple(round(c, 4) for c in grid.matrix_world @ v.co) for v in grid.data.vertices}
+        sent = self.sent("FACES", "uv_flipped", "ngons")["TRIS"]
+        self.assertEqual(len(sent), 8 * 8 * 2 * 3 + 9)
+        self.assertEqual(set(sent), there | set(self.NGON))
+
     def test_nothing_to_draw(self):
         self.assertEqual(self.sent("FACES"), {})
         self.assertEqual(self.sent("VERTS"), {})

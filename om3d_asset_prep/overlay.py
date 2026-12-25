@@ -128,19 +128,31 @@ def _visible_names(context):
     return frozenset(out)
 
 
+def _matrices(scene):
+    """The world matrix of each object in scene.objects, in that order. Read all at once: asking every object
+    for its own takes 40 times as long. Blender keeps them turned: world = local @ m[:3, :3] + m[3, :3]."""
+    cells = np.empty(len(scene.objects) * 16, np.float32)
+    scene.objects.foreach_get("matrix_world", cells)
+    return cells.reshape(-1, 4, 4)
+
+
 def placement(scene, names):
     """Where the named objects are right now. The batches hold world positions, so they
     are rebuilt whenever this changes: an object moved, was hidden, or came back."""
     if not names:
         return ()
-    return tuple(sorted((obj.name, tuple(tuple(row) for row in obj.matrix_world))
-                        for obj in scene.objects if obj.name in names))
+    return tuple((obj.name, m.tobytes()) for obj, m in zip(scene.objects, _matrices(scene)) if obj.name in names)
 
 
-def _in_scene(matrix, places):
-    """World positions of local ones, a row each."""
-    m = np.array(matrix)
-    return places @ m[:3, :3].T + m[:3, 3]
+def _in_scene(matrices, parts):
+    """World positions of local ones. parts: [(which of the matrices, an array with a place per row)]."""
+    out = [places @ matrices[i, :3, :3] + matrices[i, 3, :3] for i, places in parts if len(places) >= 100]
+    small = [(i, places) for i, places in parts if len(places) < 100]
+    if small:   # all together: with thousands of objects, a calculation for each takes twice as long
+        of = np.repeat([i for i, _places in small], [len(places) for _i, places in small])
+        x, y, z = np.concatenate([places for _i, places in small]).T[:, :, None]
+        out.append(x * matrices[of, 0, :3] + y * matrices[of, 1, :3] + z * matrices[of, 2, :3] + matrices[of, 3, :3])
+    return np.concatenate(out).astype(np.float32)
 
 
 def _build(context, state, visible):
@@ -149,27 +161,27 @@ def _build(context, state, visible):
     verts_only = _style(context) == "VERTS"
     tris, lines, points = [], [], []
     scene = context.scene
-    for obj in scene.objects:
+    for i, obj in enumerate(scene.objects):
         if obj.name not in visible:
             continue
-        mw = obj.matrix_world
         for key, g in CACHE["geometry"][obj.name].items():
             if key not in shown:
                 continue
             if verts_only:
+                drawn = [(points, g["verts"])]
                 if key in FACE_FILL and key in opened:  # fill only while its row is open
-                    tris.append(_in_scene(mw, g["tris"]))
-                points.append(_in_scene(mw, g["verts"]))
-                continue
-            tris.append(_in_scene(mw, g["tris"]))
-            lines.append(_in_scene(mw, g["lines"]))
-            points.append(_in_scene(mw, g["points"]))
+                    drawn.append((tris, g["tris"]))
+            else:
+                drawn = [(tris, g["tris"]), (lines, g["lines"]), (points, g["points"])]
+            for parts, places in drawn:
+                if len(places):
+                    parts.append((i, places))
     shader, _custom = _get_shader()
+    matrices = _matrices(scene).astype(np.float64)
     b = {}
     for kind, parts in (("tris", tris), ("lines", lines), ("points", points)):
-        if any(len(p) for p in parts):
-            pos = np.concatenate(parts).astype(np.float32)
-            b[kind] = batch_for_shader(shader, kind.upper(), {"pos": pos})
+        if parts:
+            b[kind] = batch_for_shader(shader, kind.upper(), {"pos": _in_scene(matrices, parts)})
     return b
 
 
