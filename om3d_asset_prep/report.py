@@ -32,7 +32,7 @@ def _nothing():
 
 
 _held = {**_nothing(), "ran_at": 0.0}
-_past = {}   # {report_id of a panel list: its report}, for Ctrl+Z and redo
+_past = {}   # {report_id of a panel list: its report, and what changed since}, for Ctrl+Z and redo
 
 
 # --------------------------------------------------------------------------
@@ -205,8 +205,9 @@ def rewind(scene):
     names = {now.get(uid, uid): name for uid, name in past["names"].items()}
     _held.update(_copy(past), names=names)
     overlay.show(scene, _held["geometry"])
+    edited, moved = _noted(past)
     in_edit_mode = {names[o] for o in now.values() if o in names and o.mode != "OBJECT"}
-    return another, past["edited"] | in_edit_mode, set(past["moved"])
+    return another, edited | in_edit_mode, moved
 
 
 def clear(state, full=False):
@@ -244,6 +245,12 @@ def _copy(held):
     return {"id": held["id"], "scene": held["scene"], "report": copy.deepcopy(held["report"]),
             "geometry": {name: dict(found) for name, found in held["geometry"].items()},
             "outdated": set(held["outdated"]), "scales": dict(held["scales"])}
+
+
+def _noted(past):
+    """Names of what changed since the list of this report was written: the edited objects, and
+    the ones that only moved."""
+    return past["kept"][0] | past["edited"], past["kept"][1] | past["moved"]
 
 
 def _forget_changes(scene):
@@ -295,14 +302,20 @@ def _quick_options(context):
 
 def _publish(context, keep_time=True, only_news=False):
     """Copy the held report into the panel list and give the geometry to the highlight.
-    only_news: for Live. A list that says the same already stays as it is, because Blender 5.3
-    stores the whole scene again with the next step in Edit Mode when something wrote into it."""
+    only_news: for Live. In Edit Mode a list that says the same already stays as it is, because
+    Blender 5.3 stores the whole scene again with the next step there when something wrote into it."""
     state = context.scene.om3d_scene_prep
-    if not (only_news and _says_the_same(state, _held["report"])):
+    names = {o.session_uid: n for o, n in _held["names"].items()}
+    old = _past.get(state.report_id)
+    if (only_news and context.mode != "OBJECT" and old is not None
+            and _says_the_same(state, _held["report"])):
+        kept = _noted(old)      # there are undo steps with this list from before those changes
+    else:
+        kept = set(), set()
         _store(state, _held["report"], keep_time)
         state.report_id = _held["id"] = uuid.uuid4().hex
-    _past[state.report_id] = {**_copy(_held), "edited": set(), "moved": set(),
-                              "names": {o.session_uid: n for o, n in _held["names"].items()}}
+    _past[state.report_id] = {**_copy(_held), "names": names, "kept": kept,
+                              "edited": set(), "moved": set()}
     while len(_past) > max(context.preferences.edit.undo_steps, 1):
         del _past[next(iter(_past))]
     overlay.show(context.scene, _held["geometry"])

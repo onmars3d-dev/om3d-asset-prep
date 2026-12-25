@@ -249,9 +249,9 @@ class CtrlZ(ThreeNgons):
 
 
 class SameList(ThreeNgons):
-    """Most edits change nothing in the list. Then Live leaves the scene alone: Blender 5.3 stores
-    the whole scene again with the next step in Edit Mode when something wrote into it, and next to
-    13 million faces that takes a tenth of a second for every edit."""
+    """Most edits change nothing in the list. Then Live leaves the scene alone in Edit Mode: Blender
+    5.3 stores the whole scene again with the next step there when something wrote into it, and next
+    to 13 million faces that takes a tenth of a second for every edit."""
 
     def scene_was_written(self):
         """Did something write into the scene since the last update?"""
@@ -266,9 +266,9 @@ class SameList(ThreeNgons):
             bpy.app.handlers.depsgraph_update_post.remove(note)
         return bool(seen)
 
-    def edit(self, x):
-        """Another place for one corner of the n-gon on A, by hand."""
-        mesh = self.obj("SM_A_low").data
+    def edit(self, x, name="SM_A_low"):
+        """Another place for one corner of the n-gon, by hand. That leaves the list as it is."""
+        mesh = self.obj(name).data
         mesh.vertices[0].co = (x, x, 0)
         mesh.update()
         self.push("Move a vert")
@@ -277,21 +277,15 @@ class SameList(ThreeNgons):
         """Where the highlight has that corner."""
         return min(v[0] for v in overlay.CACHE["geometry"]["SM_A_low"]["ngons"]["verts"])
 
-    def test_an_edit_that_changes_nothing_in_the_list(self):
+    def test_the_scene_is_only_written_when_the_list_changes(self):
         self.check()
         before = self.issues()
-        self.edit(-1)
-        live._refresh()
+        self.edit_a()
         self.assertFalse(self.scene_was_written())
-        self.assertEqual((self.issues(), self.corner()), (before, -1))
-
-    def test_an_edit_that_does_change_the_list(self):
-        self.check()
-        self.obj("SM_A_low").data.clear_geometry()
-        self.push("Empty")
-        live._refresh()
+        self.assertEqual(self.issues(), before)
+        bpy.ops.mesh.quads_convert_to_tris(*CLICK)
+        self.assertEqual(self.listed("ngons"), ["SM_B_low", "SM_C_low"])
         self.assertTrue(self.scene_was_written())
-        self.assertEqual(self.issues()["ngons"], ["SM_B_low", "SM_C_low"])
 
     def test_the_highlight_follows_undo_and_redo(self):
         self.check()
@@ -305,6 +299,99 @@ class SameList(ThreeNgons):
             live._refresh()
             seen.append(self.corner())
         self.assertEqual(seen, [-1, 0, -1, -2, -1])
+
+    def assertFollowed(self, a_corner, mode="OBJECT"):
+        """Live has its turn. Then the highlight is where the n-gon is, on every object."""
+        drawn, there = {}, {}
+        for name in self.listed("ngons"):
+            self.obj(name).update_from_editmode()
+            there[name] = min(v.co.x for v in self.obj(name).data.vertices)
+            drawn[name] = min(v[0] for v in overlay.CACHE["geometry"][name]["ngons"]["verts"])
+        self.assertEqual(len(there), 3)
+        self.assertEqual((drawn, bpy.context.mode), (there, mode))
+        self.assertAlmostEqual(there["SM_A_low"], a_corner, places=5)
+
+    def rescale(self, name):
+        """This changes the list."""
+        self.obj(name).scale = (1, 1, 1)
+        self.push("Scale")
+        self.listed("ngons")
+
+    def edit_a(self):
+        """Tab and G on A, which leaves the list as it is."""
+        bpy.context.view_layer.objects.active = self.obj("SM_A_low")
+        bpy.ops.object.mode_set(*CLICK, mode="EDIT")
+        bpy.ops.mesh.select_all(*CLICK, action="SELECT")
+        bpy.ops.transform.translate(*CLICK, value=(-2, 0, 0))   # A has a scale of 2
+        self.assertFollowed(-1, mode="EDIT_MESH")
+
+    def test_undo_past_such_an_edit(self):
+        """The steps from before and after it have the same list, and only one of them has the edit."""
+        self.check()
+        self.rescale("SM_C_low")
+        self.push("Select")
+        self.edit(-1)
+        self.assertFollowed(-1)
+        self.rescale("SM_B_low")
+        self.undo()
+        self.assertFollowed(-1)
+        self.undo()
+        self.assertFollowed(0)
+
+    def test_undo_past_edit_mode(self):
+        self.check()
+        self.rescale("SM_C_low")
+        self.push("Select")
+        self.edit_a()
+        bpy.ops.object.mode_set(*CLICK, mode="OBJECT")
+        self.assertFollowed(-1)
+        self.rescale("SM_B_low")
+        for corner, mode in ((-1, "OBJECT"), (-1, "EDIT_MESH"), (0, "EDIT_MESH"), (0, "EDIT_MESH"), (0, "OBJECT")):
+            self.undo()
+            self.assertFollowed(corner, mode)
+
+    def jump_back_past(self, leave_edit_mode):
+        """Edit > Undo History goes back many steps at once, here to right before Edit Mode."""
+        self.check()
+        self.rescale("SM_C_low")
+        self.push("Before")
+        self.edit_a()
+        leave_edit_mode()
+        self.listed("ngons")
+        self.rescale("SM_B_low")
+        bpy.ops.ed.undo_history(item=3)     # the push above
+        self.assertFollowed(0)
+        self.assertEqual(self.issues()["scale_unapplied"], ["SM_A_low", "SM_B_low"])
+
+    def test_a_jump_in_the_undo_history(self):
+        self.jump_back_past(lambda: bpy.ops.object.mode_set(*CLICK, mode="OBJECT"))
+
+    def test_a_jump_past_a_fix_from_edit_mode(self):
+        self.jump_back_past(lambda: bpy.ops.om3d.scene_prep_fix_issue(*CLICK, key="scale_unapplied"))
+
+    def test_a_jump_past_an_object_that_was_deleted_in_edit_mode(self):
+        """In the Outliner that works. It had no issues, so the list stays the same."""
+        lid = helpers.cube("SM_Lid_low", (9, 0, 0))
+
+        def delete_and_leave():
+            bpy.data.objects.remove(lid)
+            self.push("Delete")
+            self.listed("ngons")
+            bpy.ops.object.mode_set(*CLICK, mode="OBJECT")
+
+        self.jump_back_past(delete_and_leave)
+        self.obj("SM_Lid_low").scale = (2, 2, 2)
+        self.assertEqual(self.listed("scale_unapplied"), ["SM_A_low", "SM_B_low", "SM_Lid_low"])
+
+    def test_undo_checks_only_the_last_edit_again(self):
+        """Not all that was edited since the list last changed."""
+        self.check()
+        for name in ("SM_A_low", "SM_B_low", "SM_C_low"):
+            self.edit(-1, name)
+            self.listed("ngons")
+        self.undo()
+        helpers.update()
+        self.assertEqual(self.waiting(), ["SM_B_low"])   # the list of that step is from before B
 
     def test_in_edit_mode_too(self):
         self.check()
