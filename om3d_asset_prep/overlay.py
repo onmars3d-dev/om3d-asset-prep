@@ -8,8 +8,8 @@ refresh, or an eye toggle in the panel.
 """
 import bpy
 import gpu
+import numpy as np
 from gpu_extras.batch import batch_for_shader
-from mathutils import Vector
 
 CACHE = {"scene": None, "geometry": {}, "batches": {}}
 
@@ -137,6 +137,12 @@ def placement(scene, names):
                         for obj in scene.objects if obj.name in names))
 
 
+def _in_scene(matrix, places):
+    """World positions of local ones, a row each."""
+    m = np.array(matrix)
+    return places @ m[:3, :3].T + m[:3, 3]
+
+
 def _build(context, state, visible):
     shown = shown_keys(state)
     opened = {i.key for i in state.issues if i.expanded}
@@ -152,20 +158,18 @@ def _build(context, state, visible):
                 continue
             if verts_only:
                 if key in FACE_FILL and key in opened:  # fill only while its row is open
-                    tris += [mw @ Vector(c) for c in g["tris"]]
-                points += [mw @ Vector(c) for c in g.get("verts", g["points"])]
+                    tris.append(_in_scene(mw, g["tris"]))
+                points.append(_in_scene(mw, g["verts"]))
                 continue
-            tris += [mw @ Vector(c) for c in g["tris"]]
-            lines += [mw @ Vector(c) for c in g["lines"]]
-            points += [mw @ Vector(c) for c in g["points"]]
+            tris.append(_in_scene(mw, g["tris"]))
+            lines.append(_in_scene(mw, g["lines"]))
+            points.append(_in_scene(mw, g["points"]))
     shader, _custom = _get_shader()
     b = {}
-    if tris:
-        b["tris"] = batch_for_shader(shader, "TRIS", {"pos": tris})
-    if lines:
-        b["lines"] = batch_for_shader(shader, "LINES", {"pos": lines})
-    if points:
-        b["points"] = batch_for_shader(shader, "POINTS", {"pos": points})
+    for kind, parts in (("tris", tris), ("lines", lines), ("points", points)):
+        if any(len(p) for p in parts):
+            pos = np.concatenate(parts).astype(np.float32)
+            b[kind] = batch_for_shader(shader, kind.upper(), {"pos": pos})
     return b
 
 

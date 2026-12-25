@@ -394,6 +394,6 @@ class HardEdgesInEditMode(CheckTest):
         bmesh.ops.delete(bm, geom=bm.faces[:1], context="FACES")   # 4 of the edges are open now
         bmesh.update_edit_mesh(me)
         found = [(self.count(cube, mode), sorted(
-            report._held["geometry"][cube.name]["hard_no_seam"]["lines"])) for mode in ("EDIT", "OBJECT")]
+            report._held["geometry"][cube.name]["hard_no_seam"]["lines"].tolist())) for mode in ("EDIT", "OBJECT")]
         self.assertEqual(found[0][0], 8)
         self.assertEqual(found[0], found[1])

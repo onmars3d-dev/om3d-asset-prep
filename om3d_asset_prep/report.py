@@ -23,6 +23,7 @@ from . import scene_checks
 from . import turned_off
 
 SEP = "\n"
+SPARE_REPORTS = 100     # see _publish
 
 
 def _nothing():
@@ -316,7 +317,10 @@ def _publish(context, keep_time=True, only_news=False):
         state.report_id = _held["id"] = uuid.uuid4().hex
     _past[state.report_id] = {**_copy(_held), "names": names, "kept": kept,
                               "edited": set(), "moved": set()}
-    while len(_past) > max(context.preferences.edit.undo_steps, 1):
+    # Each undo step has one list at most, but there are also reports no step has: Live makes one
+    # after each Ctrl+Z, and when you hold still while you drag. Without room for those they would
+    # push out the ones the steps further back still need.
+    while len(_past) > context.preferences.edit.undo_steps + SPARE_REPORTS:
         del _past[next(iter(_past))]
     overlay.show(context.scene, _held["geometry"])
 

@@ -20,6 +20,7 @@ from dataclasses import dataclass, field, replace
 
 import bmesh
 import bpy
+import numpy as np
 
 from . import mesh_checks
 from . import naming
@@ -329,7 +330,8 @@ def element_findings(bm, key, opt=None):
 def _geometry(key, found, tri_map):
     """Local-space highlight geometry for one check's findings.
     tris/lines/points = the faces-and-edges style; verts = every vert involved,
-    each once (the vertices style)."""
+    each once (the vertices style). Arrays with a row of three floats per place: the reports
+    kept for Ctrl+Z hold these too, and as Python tuples they take 12 times the memory."""
     tris, lines, points = [], [], []
     involved = {}
     for f in found.get("faces", ()):
@@ -349,8 +351,9 @@ def _geometry(key, found, tri_map):
     for v in found.get("verts", ()):
         involved[v] = None
     points += [tuple(v.co) for v in found.get("verts", ())]
-    return {"tris": tris, "lines": lines, "points": points,
-            "verts": [tuple(v.co) for v in involved]}
+    places = {"tris": tris, "lines": lines, "points": points,
+              "verts": [tuple(v.co) for v in involved]}
+    return {kind: np.array(rows, np.float32).reshape(-1, 3) for kind, rows in places.items()}
 
 
 def check_mesh(bm, opt, want_geometry=True, step=None):

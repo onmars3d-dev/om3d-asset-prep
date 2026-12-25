@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Live: the issue list follows what you do to the objects of the last check. There are no timers
 in background mode, so the tests call the function the timer runs after a pause."""
+import tracemalloc
+
 import bpy
 
 import helpers
@@ -237,15 +239,95 @@ class CtrlZ(ThreeNgons):
         self.assertIsNone(report.current(bpy.context.scene))
         self.assertEqual(self.highlighted("ngons"), [])
 
-    def test_no_more_reports_are_kept_than_undo_steps(self):
+    def test_the_reports_kept_in_memory_have_a_limit(self):
         steps = bpy.context.preferences.edit.undo_steps
         self.addCleanup(setattr, bpy.context.preferences.edit, "undo_steps", steps)
         bpy.context.preferences.edit.undo_steps = 5
-        for _ in range(12):
+        for _ in range(5 + report.SPARE_REPORTS + 7):
             self.check()
-        self.assertEqual(len(report._past), 5)
+        self.assertEqual(len(report._past), 5 + report.SPARE_REPORTS)
         helpers.empty_scene(self)
         self.assertEqual(len(report._past), 0)
+
+
+class LongSessions(ThreeNgons):
+    """Every time Live has its turn in Object Mode it writes a list with an id of its own, after a
+    Ctrl+Z too. No undo step ever has those last ones, and they must not push out the reports that
+    the steps further back still need."""
+
+    def setUp(self):
+        super().setUp()
+        self.check()
+
+    def move(self, times):
+        for _ in range(times):
+            self.obj("SM_A_low").location.x += 0.1
+            self.push("Move")
+            self.listed("ngons")
+
+    def undo_and_wait(self):
+        self.undo()
+        self.listed("ngons")
+
+    def redo_and_wait(self):
+        self.redo()
+        self.listed("ngons")
+
+    def assertGoesOn(self):
+        """The highlight is there, and Live still follows an edit."""
+        self.assertIsNotNone(report.current(bpy.context.scene))
+        self.assertEqual(self.highlighted("ngons"), ["SM_A_low", "SM_B_low", "SM_C_low"])
+        self.obj("SM_B_low").data.clear_geometry()
+        self.assertEqual(self.listed("ngons"), ["SM_A_low", "SM_C_low"])
+
+    def test_ctrl_z_all_the_way_back_with_a_pause_after_each(self):
+        self.move(40)
+        for _ in range(bpy.context.preferences.edit.undo_steps - 2):
+            self.undo_and_wait()
+        self.assertGoesOn()
+
+    def test_back_and_forth_many_times(self):
+        self.move(3)
+        for _ in range(20):
+            self.undo_and_wait()
+            self.redo_and_wait()
+        for _ in range(3):
+            self.undo_and_wait()
+        self.assertGoesOn()
+
+    def test_back_a_bit_then_on_with_the_work_then_all_the_way_back(self):
+        self.move(32)
+        for _ in range(20):
+            self.undo_and_wait()
+        self.move(20)
+        for _ in range(bpy.context.preferences.edit.undo_steps - 2):
+            self.undo_and_wait()
+        self.assertGoesOn()
+
+
+class MemoryOfAReport(LiveTest):
+    def test_a_mesh_with_many_highlighted_faces(self):
+        """On a mirrored mesh half of the UV faces are flipped, and a new report has them all again
+        after each edit that changes the count. Each place is three numbers of 4 bytes. As Python
+        tuples they took 146."""
+        bpy.ops.mesh.primitive_grid_add(x_subdivisions=30, y_subdivisions=30)
+        for loop in bpy.context.object.data.uv_layers.active.data:
+            loop.uv.x = -loop.uv.x
+        self.check()
+        obj = bpy.context.object
+        found = report._held["geometry"][obj.name]["uv_flipped"]
+        places = sum(len(found[kind]) for kind in found)
+        self.assertGreater(places, 900 * 6)
+        tracemalloc.start()
+        self.addCleanup(tracemalloc.stop)
+        before = tracemalloc.get_traced_memory()[0]
+        for face in range(5):
+            for loop in obj.data.uv_layers.active.data[face * 4:face * 4 + 4]:
+                loop.uv.x = -loop.uv.x
+            obj.data.update()
+            self.listed("uv_flipped")
+        each = (tracemalloc.get_traced_memory()[0] - before) / 5
+        self.assertLess(each / places, 40)     # with everything else a report has
 
 
 class SameList(ThreeNgons):
