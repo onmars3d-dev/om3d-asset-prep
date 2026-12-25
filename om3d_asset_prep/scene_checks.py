@@ -24,6 +24,7 @@ import numpy as np
 
 from . import mesh_checks
 from . import naming
+from .placing import group_empties
 
 # key, label, severity, level
 #   level OBJECT  = whole objects are the problem
@@ -202,8 +203,17 @@ def gather_objects(context, scope):
     if scope == "SELECTED":
         return list(context.selected_objects)
     if scope == "ALL":
-        return list(context.scene.objects)
+        shapes = _shapes_of_bones()
+        return [o for o in context.scene.objects if o not in shapes or o.visible_get()]
     return [o for o in context.view_layer.objects if o.visible_get()]
+
+
+def _shapes_of_bones():
+    """The objects that rigs draw their controls with. They are no part of an asset, and Fix would
+    change how the controls look. Only hidden ones are left out: a part you see can be its own
+    control."""
+    return {bone.custom_shape for o in bpy.data.objects if o.pose
+            for bone in o.pose.bones if bone.custom_shape}
 
 
 def topo_draw_running():
@@ -517,12 +527,9 @@ def check_objects(objects, opt=None, geometry_out=None, progress=None):
         if geometry_out is not None:
             geometry_out[name] = geom
 
-    empties = {o for o in objects if o.type == "EMPTY" and o.children
-               and o.instance_type != "COLLECTION"}
-    empties |= {o.parent for o in objects if o.parent and o.parent.type == "EMPTY"
-                and o.parent.instance_type != "COLLECTION"}
-    for e in empties:
-        add("empty_parent", e.name, len(e.children))
+    for e in group_empties(objects):
+        if e.instance_type != "COLLECTION":
+            add("empty_parent", e.name, len(e.children))
 
     issues = {}
     for key, *_ in CHECKS:

@@ -31,7 +31,7 @@ The rename tools only write plain letters and numbers, which every engine accept
 
 ## Scene Prep
 
-Finds the problems that usually turn up in imported or inherited scenes and lists them in the panel. Pick a scope (Selected, Visible or All) and click Check Scene. Nothing changes in Check mode.
+Finds the problems that usually turn up in imported or inherited scenes and lists them in the panel. Pick a scope (Selected, Visible or All) and click Check Scene. All includes hidden objects, except the shapes a rig draws its controls with. Nothing changes in Check mode.
 
 Dense meshes take a while: on my PC about 15 seconds per million faces, and twice that when they have UVs. The number at the mouse pointer shows how far it is in percent. If you only need one object checked, select it and set the scope to Selected.
 
@@ -51,7 +51,7 @@ How the list works:
 - Live mode re-checks objects a moment after you edit, move or rename them. Ctrl+Z brings the list and the highlight back as they were, and Live goes on from there.
 - Issues with a safe automatic fix show a fix button when you open them: apply rotation and scale, triangulate n-gons, remove collapsed faces, merge by distance, recalculate flipped normals, delete loose geometry, rename to convention and more.
 
-**Fix mode** applies a set of fixes in one go. Tick what you want, click Preview to see what would change, then Fix. The whole fix is one undo step. Objects never move in the world, and anything the add-on can't fix safely (shared meshes, linked data, mirrored scale unless you allow it) is skipped and listed. That includes animated objects, objects with constraints, objects with live modifiers whose shape would change (Mirror, Array, a Bevel on a scaled object) and meshes that another object uses in a modifier. Apply the modifier first, then run Fix again. Boolean cutters and Shrinkwrap targets do get their rotation and scale applied, as long as the object that uses them keeps its shape.
+**Fix mode** applies a set of fixes in one go. Tick what you want, click Preview to see what would change, then Fix. The whole fix is one undo step. Objects never move in the world, and anything the add-on can't fix safely (shared meshes, linked data, mirrored scale unless you allow it) is skipped and listed. That includes animated objects, objects with constraints, objects with live modifiers whose shape would change (Mirror, Array, a Bevel on a scaled object) and meshes that another object uses in a modifier. Apply the modifier first, then run Fix again. Boolean cutters and Shrinkwrap targets do get their rotation and scale applied, as long as the object that uses them keeps its shape. Parts that ride on the bones of a rig stay on them.
 
 ## Bake Prep
 

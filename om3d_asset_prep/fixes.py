@@ -24,7 +24,7 @@ from . import custom_normals
 from . import mesh_checks
 from . import naming
 from . import turned_off
-from .placing import FLAT, constrained, flat, used_objects
+from .placing import FLAT, constrained, flat, group_empties, used_objects
 
 STEPS = (
     ("hierarchy", "Hierarchy"),
@@ -468,8 +468,7 @@ def _edit_bmesh(me, fn):
 
 def _fix_hierarchy(objects, opt, rep, layout):
     if opt.remove_empty_parents:
-        empties = {o for o in objects if o.type == "EMPTY" and o.children}
-        empties |= {o.parent for o in objects if o.parent is not None and o.parent.type == "EMPTY"}
+        empties = group_empties(objects)
         scope = set(objects)
         referenced = _referenced_objects() if empties else set()
         for e in sorted(empties, key=layout.depth, reverse=True):
@@ -520,6 +519,11 @@ def _fix_hierarchy(objects, opt, rep, layout):
                     continue
                 if any(_animated(p) for p in parents):
                     rep.skip("hierarchy", f"{o.name} (follows an animated parent)")
+                    continue
+                rig = next((layout.parent(p) for p in (o, *parents) if p.parent_type == "BONE"),
+                           None)
+                if rig is not None:
+                    rep.skip("hierarchy", f"{o.name} (follows a bone of {rig.name})")
                     continue
                 if o in layout.lost or constrained(o):
                     why = turned_off.REASON if o in layout.lost else "has constraints"

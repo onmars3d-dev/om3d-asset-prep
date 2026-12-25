@@ -15,6 +15,15 @@ def depth(obj):
     return d
 
 
+def group_empties(objects):
+    """The empties that group objects: those in the list with children, and the parents of what
+    is in the list. An empty on a bone isn't there to group: it carries its children along with
+    the rig."""
+    out = {o for o in objects if o.type == "EMPTY" and o.children}
+    out |= {o.parent for o in objects if o.parent is not None and o.parent.type == "EMPTY"}
+    return {e for e in out if e.parent is None or e.parent_type != "BONE"}
+
+
 def constrained(obj):
     return any(not c.mute and c.influence > 0 for c in obj.constraints)
 
