@@ -4,6 +4,10 @@ A Blender add-on that takes a game asset from "imported and messy" to "baked and
 
 Made by Aunmar at [OnMars3D](https://onmars3d.com). Built with Claude.
 
+![A blue classic coupe in the Blender viewport with green lines around its windows and door and a green headlight and blinker, next to the Asset Prep panel with a list of scene issues](docs/images/scene-prep.jpg)
+
+*Check Scene on my classic coupe. The open issue is hard edges without a UV seam. Those edges light up in green, and the headlight has so many that it looks solid.*
+
 ## Requirements
 
 - Blender 4.2 or newer (tested on 4.2, 4.5, 5.2 and 5.3)
@@ -57,11 +61,19 @@ How the list works:
 
 **Name Pairs** names an unnamed set of lows and highs for you. Pick the collection with the lows, the collection with the highs and an asset name. Each high is matched to the low its surface sits on, so the old names don't have to match. Preview Names lists every rename first, then Rename Pairs does it as one undo step. Lows get `SM_<Asset>_<Part>_low` (meaningful old names are kept as the part, generic ones like `Cylinder.015` become Part01, Part02...), the main high gets `_high`, and extra pieces like screws get a tag from their old name. A one-piece prop that is already called `SM_<Asset>_low` keeps that name. So do Unreal collision meshes and LODs (`_LOD1` and up), which aren't part of a bake; they are listed at the end. Matches that sit close to two lows are marked as worth a look.
 
+![A gray revolver with blue low poly wires over it, next to the Name Pairs panel, which lists each new name with the old name under it](docs/images/name-pairs.jpg)
+
+*Preview Names on a copy of my revolver with messy names. All 17 highs found their low, even the ones called Cylinder.033 and Cube.007.*
+
 **Find Pairs** reads the names and shows:
 
 - each low with its highs (one low can have several highs)
 - lows with no high, highs with no low, and meshes not named for baking, each with a select button
 - per pair checks: the low has UVs, the low has no overlapping UVs (unless you mark them as stacked on purpose), the high covers the low, and rotation and scale match
+
+![A revolver split into its parts, with blue low poly wires over the gray high poly surfaces, next to the Bake Prep panel with eight pairs and the Explode settings](docs/images/bake-prep.png)
+
+*My revolver after Find Pairs and Explode, with the lows as blue wires over the gray highs. The Core pair is flagged because its low has overlapping UVs.*
 
 Also in the panel:
 
@@ -72,6 +84,10 @@ Also in the panel:
 ## Batch Export
 
 Exports one FBX per asset into `<folder>/<Asset>/`, grouped by the `<Asset>` part of the name or by collection.
+
+![A textured revolver, a film camera and a scope on a dark studio floor, next to the Batch Export panel with a dry run that lists three FBX files and one skipped object](docs/images/batch-export.jpg)
+
+*Dry Run on three props. It lists one FBX for each with its mesh and triangle counts, and says why the floor is skipped.*
 
 | Preset | Axes | Files |
 | --- | --- | --- |
