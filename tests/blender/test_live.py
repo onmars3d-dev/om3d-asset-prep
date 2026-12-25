@@ -286,9 +286,42 @@ class LongSessions(ThreeNgons):
             self.undo_and_wait()
         self.assertGoesOn()
 
+    def test_holding_still_while_you_drag(self):
+        """Live has its turn each time you hold still, and the undo step only comes at the end."""
+        for _ in range(30):
+            for _ in range(6):
+                self.obj("SM_A_low").location.x += 0.01
+                self.listed("ngons")
+            self.move(1)
+        for _ in range(28):
+            self.undo_and_wait()
+        self.assertGoesOn()
+
+    def test_what_only_moves_needs_no_report_of_its_own(self):
+        """With thousands of objects in the list each one takes more than a megabyte."""
+        kept = len(report._past)
+        self.move(10)
+        for _ in range(5):
+            self.undo_and_wait()
+            self.redo_and_wait()
+        self.assertEqual(len(report._past), kept)
+
+    def test_a_new_name_of_an_object_without_issues(self):
+        """The list doesn't change, but Live has to know who it is after Ctrl+Z."""
+        helpers.cube("SM_Clean_low")
+        self.check()
+        self.assertNotIn("SM_Clean_low", str(self.issues()))
+        clean = self.obj("SM_Clean_low")
+        clean.name = clean.data.name = "SM_Fresh_low"
+        self.push("Rename")
+        self.listed("ngons")
+        self.move(1)
+        self.undo_and_wait()
+        self.assertEqual(report.report_names(bpy.context.scene)[self.obj("SM_Fresh_low")], "SM_Fresh_low")
+
     def test_back_and_forth_many_times(self):
         self.move(3)
-        for _ in range(20):
+        for _ in range(70):
             self.undo_and_wait()
             self.redo_and_wait()
         for _ in range(3):

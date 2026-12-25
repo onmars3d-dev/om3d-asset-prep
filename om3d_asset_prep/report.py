@@ -129,6 +129,8 @@ def refresh_objects(context, objects, moved=()):
         _remember_scales(objects)
     if moved:
         scene_checks.refresh_objects(rep, moved, replace(opt, skip_mesh=True), _held["geometry"])
+    if not edited and _says_the_same(context.scene.om3d_scene_prep, rep):
+        return True     # they only moved, and the report is still right: for the undo steps before that too
     _publish(context, only_news=True)
     return True
 
@@ -317,7 +319,7 @@ def _publish(context, keep_time=True, only_news=False):
         state.report_id = _held["id"] = uuid.uuid4().hex
     _past[state.report_id] = {**_copy(_held), "names": names, "kept": kept,
                               "edited": set(), "moved": set()}
-    # Each undo step has one list at most, but there are also reports no step has: Live makes one
+    # Each undo step has one list at most, but there are also reports no step has: Live can make one
     # after each Ctrl+Z, and when you hold still while you drag. Without room for those they would
     # push out the ones the steps further back still need.
     while len(_past) > context.preferences.edit.undo_steps + SPARE_REPORTS:
