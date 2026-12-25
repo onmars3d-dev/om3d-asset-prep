@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.1
 
 - Names and messages that are too long for the sidebar go over two lines. Before, Blender cut them short: the issue list said "Non-manifold geom...", "Loose verts and edg..." and "Hard edges, no UV s...", and more names were cut next to a large count or with Line Width set to Thick in the preferences.
 - The same goes for Drop _low From Names in the Unreal preset, the rows in Name Pairs that say why an object keeps its name, the line with the number of pairs, the reason a file could not be written, and a naming convention with a long prefix or suffixes.
