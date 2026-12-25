@@ -11,7 +11,7 @@ from . import export_ops
 from . import name_rows
 from . import scene_checks
 from . import turned_off
-from .notes import note
+from .notes import note, side_by_side
 
 SEP = "\n"
 
@@ -539,7 +539,7 @@ def _name_row(col, name, icon):
     op.name = name
 
 
-def draw_naming(layout, state):
+def draw_naming(context, layout, state):
     box = layout.box()
     box.prop(state, "show_naming", emboss=False,
              icon="TRIA_DOWN" if state.show_naming else "TRIA_RIGHT",
@@ -549,7 +549,7 @@ def draw_naming(layout, state):
     col = box.column(align=True)
     col.prop(state, "name_low", icon="OUTLINER_COLLECTION")
     col.prop(state, "name_high", icon="OUTLINER_COLLECTION")
-    col.prop(state, "name_asset", placeholder=_asset_name(state, _conv(bpy.context)))
+    col.prop(state, "name_asset", placeholder=_asset_name(state, _conv(context)))
     box.prop(state, "name_keep")
     r = box.row(align=True)
     r.operator("om3d.bake_name_preview", icon="HIDE_OFF")
@@ -562,39 +562,44 @@ def draw_naming(layout, state):
     box.label(text=state.name_time, icon="INFO")
     box.label(text=f"{n['lows']} lows, {n['highs']} highs, {n['unmatched']} unmatched")
     if n["close"]:
-        note(bpy.context, box, f"{n['close']} match{'es' if n['close'] > 1 else ''} worth a look "
-                               f"(still renamed)", "QUESTION", boxes=1)
+        note(context, box, f"{n['close']} match{'es' if n['close'] > 1 else ''} worth a look "
+                           f"(still renamed)", "QUESTION", boxes=1)
     col = box.column(align=True)
     for row in rows:
         if isinstance(row, name_rows.Low):
             col.separator()
-            r = col.row(align=True)
-            r.label(text=row.new or f"{row.old} (linked, not renamed)", icon="MESH_PLANE")
+            if row.new:
+                col.label(text=row.new, icon="MESH_PLANE")
+            else:
+                note(context, col, f"{row.old} (linked, not renamed)", "MESH_PLANE", boxes=1)
             if row.new not in ("", row.old) and not renamed:
                 col.label(text=f"      was {row.old}")
             if row.highs == 0:
                 col.label(text="      no high matched", icon="UNLINKED")
         elif isinstance(row, name_rows.High):
             r = col.row(align=True)
-            r.label(text=f"   {row.new or row.old + ' (linked, not renamed)'}",
-                    icon="QUESTION" if row.close_to else "MESH_ICOSPHERE")
+            icon = "QUESTION" if row.close_to else "MESH_ICOSPHERE"
+            if row.new:
+                r.label(text=f"   {row.new}", icon=icon)
+            else:
+                note(context, r, f"   {row.old} (linked, not renamed)", icon, boxes=1, buttons=1)
             op = r.operator("om3d.bake_select", text="", icon="RESTRICT_SELECT_OFF", emboss=False)
             op.what = "NAME"
             op.name = row.new if row.new and renamed else row.old
             if row.new not in ("", row.old) and not renamed:
                 col.label(text=f"         was {row.old}")
             if row.close_to:
-                note(bpy.context, col, f"matched, but also close to {row.close_to}: worth a look",
+                note(context, col, f"matched, but also close to {row.close_to}: worth a look",
                      "BLANK1", boxes=1)
     for kind, title in ((name_rows.Unmatched, "Highs with no low nearby (left as they are)"),
                         (name_rows.Kept, "Collision meshes and LODs (left as they are)")):
         left = [row for row in rows if isinstance(row, kind)]
         if left:
             col.separator()
-            note(bpy.context, col, title, "UNLINKED", boxes=1)
+            note(context, col, title, "UNLINKED", boxes=1)
         for row in left:
             r = col.row(align=True)
-            r.label(text=f"   {row.name}: {row.reason}")
+            note(context, r, f"   {row.name}: {row.reason}", boxes=1, buttons=1)
             op = r.operator("om3d.bake_select", text="", icon="RESTRICT_SELECT_OFF", emboss=False)
             op.what = "NAME"
             op.name = row.name
@@ -609,7 +614,7 @@ def draw_bake(panel, context):
     r.alignment = "RIGHT"
     r.operator("om3d.bake_clear", text="Reset", icon="LOOP_BACK", emboss=False)
 
-    draw_naming(layout, state)
+    draw_naming(context, layout, state)
 
     layout.row().prop(state, "scope", expand=True)
     row = layout.row()
@@ -622,8 +627,9 @@ def draw_bake(panel, context):
     bad = sum(1 for p in state.pairs if p.problems)
     lone_l, lone_h = _split(state.lone_lows), _split(state.lone_highs)
     off = _split(state.off_convention)
-    head = layout.row()
-    head.label(text=f"{len(state.pairs)} pairs, {bad} with problems  ({state.last_run})")
+    head = layout.row(align=True)
+    note(context, head, f"{len(state.pairs)} pairs, {bad} with problems  ({state.last_run})",
+         buttons=1 if state.pairs else 0)
     if state.pairs:
         op = head.operator("om3d.bake_select", text="", icon="RESTRICT_SELECT_OFF")
         op.what = "ALL_PAIRS"
@@ -636,13 +642,15 @@ def draw_bake(panel, context):
         r = box.row(align=True)
         r.prop(p, "expanded", text="", emboss=False,
                icon="TRIA_DOWN" if p.expanded else "TRIA_RIGHT")
-        name = r.row(align=True)
-        name.alignment = "LEFT"
+        number = f"{len(highs)} high" + ("s" if len(highs) != 1 else "")
+        beside = side_by_side(context, p.base, number)
+        both = r if beside else r.column(align=True)
+        name, count = both.row(align=True), both.row(align=True)
+        if beside:
+            name.alignment, count.alignment = "LEFT", "RIGHT"
         name.alert = bool(probs)
         name.label(text=p.base, icon="ERROR" if probs else "CHECKMARK")
-        c = r.row(align=True)
-        c.alignment = "RIGHT"
-        c.label(text=f"{len(highs)} high" + ("s" if len(highs) != 1 else ""))
+        count.label(text=number, icon="NONE" if beside else "BLANK1")
         op = r.operator("om3d.bake_select", text="", icon="RESTRICT_SELECT_OFF")
         op.what = "PAIR"
         op.base = p.base
@@ -733,7 +741,7 @@ def draw_bake(panel, context):
         op.target = target
         op.dry_run = True
     if state.export_lines:
-        export_ops.draw_lines(box, state.export_time, _split(state.export_lines))
+        export_ops.draw_lines(context, box, state.export_time, _split(state.export_lines), boxes=2)
 
 
 class OM3D_PT_bake_prep(bpy.types.Panel):

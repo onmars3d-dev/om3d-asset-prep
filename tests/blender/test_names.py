@@ -377,7 +377,7 @@ class LinkedNamePairs(helpers.SceneTest):
             layout = mock.MagicMock()
             for draw in ("box", "column", "row"):
                 getattr(layout, draw).return_value = layout
-            bake_ops.draw_naming(layout, st)
+            bake_ops.draw_naming(bpy.context, layout, st)
             labels = [c.kwargs["text"] for c in layout.label.call_args_list]
             self.assertIn("Bolt (linked, not renamed)", labels)
             self.assertNotIn("      was Bolt", labels)
@@ -446,7 +446,7 @@ class NamePairsPreview(helpers.SceneTest):
         layout = mock.MagicMock()
         for draw in ("box", "column", "row"):
             getattr(layout, draw).return_value = layout
-        bake_ops.draw_naming(layout, st)
+        bake_ops.draw_naming(bpy.context, layout, st)
         labels = [c.kwargs["text"] for c in layout.label.call_args_list]
         self.assertIn("SM_Crate_low", labels)
         self.assertNotIn("      was SM_Crate_low", labels)

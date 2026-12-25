@@ -10,7 +10,7 @@ from . import export
 from . import live
 from . import report as check_report
 from . import scene_checks
-from .notes import note
+from .notes import checkbox, note
 
 SEP = "\n"
 
@@ -289,7 +289,8 @@ ICON = {"ASSET": "PACKAGE", "FILE": "FILE_3D", "FAIL": "CANCEL", "WARN": "ERROR"
         "SKIP": "BLANK1", "LOG": "TEXT", "ERR": "CANCEL"}
 
 
-def draw_lines(layout, title, lines, limit=None, state=None):
+def draw_lines(context, layout, title, lines, limit=None, state=None, boxes=1):
+    """The report of an export. boxes: how many boxes it is in, with its own."""
     box = layout.box()
     box.label(text=title, icon="INFO")
     shown = lines if limit is None else lines[:limit]
@@ -304,20 +305,20 @@ def draw_lines(layout, title, lines, limit=None, state=None):
             r = col.row(align=True)
             r.alert = tag == "FAIL"
             r.label(text=path, icon=ICON[tag])
-            col.label(text="      " + info)
+            note(context, col, "      " + info, boxes=boxes)
         elif tag == "ASSET":
             col.separator()
             col.label(text=rest, icon=ICON[tag])
         else:
             r = col.column()
             r.alert = tag == "ERR"
-            note(bpy.context, r, rest if tag != "LOG" else "Log: " + os.path.basename(rest),
-                 ICON.get(tag, "DOT"), boxes=1)
+            note(context, r, rest if tag != "LOG" else "Log: " + os.path.basename(rest),
+                 ICON.get(tag, "DOT"), boxes)
     if skipped:
         col.separator()
         col.label(text=f"Skipped {len(skipped)}", icon="INFO")
         for line in skipped[:8]:
-            note(bpy.context, col, line[5:], "BLANK1", boxes=1)
+            note(context, col, line[5:], "BLANK1", boxes)
         if len(skipped) > 8:
             col.label(text=f"   ...and {len(skipped) - 8} more (in the log)")
     if state is not None and limit is not None and len(lines) > limit:
@@ -359,7 +360,7 @@ def draw_export(panel, context):
         if st.preset == "UNREAL":
             c.prop(p, "collision")
             c.prop(p, "lods")
-            c.prop(p, "strip_low")
+            checkbox(context, c, p, "strip_low")
         box.operator("om3d.export_reset_preset", icon="LOOP_BACK")
 
     r = layout.row(align=True)
@@ -374,7 +375,7 @@ def draw_export(panel, context):
         r = layout.row()
         r.alignment = "RIGHT"
         r.operator("om3d.export_clear", text="Clear", icon="X", emboss=False)
-        draw_lines(layout, st.time, lines, None if st.show_all else 30, st)
+        draw_lines(context, layout, st.time, lines, None if st.show_all else 30, st)
 
 
 class OM3D_PT_batch_export(bpy.types.Panel):

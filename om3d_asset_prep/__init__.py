@@ -17,7 +17,7 @@ from . import operators
 from . import overlay
 from . import scene_checks
 from . import report as check_report
-from .notes import note
+from .notes import button_lines, note
 from .report import issue_rows
 
 
@@ -286,17 +286,22 @@ class OM3D_PT_asset_prep(bpy.types.Panel):
 
     def draw(self, context):
         prefs = context.preferences.addons[__package__].preferences
-        col = self.layout.column(align=True)
-        col.label(text=prefs.convention().describe(), icon="SORTALPHA")
+        note(context, self.layout, prefs.convention().describe(), "SORTALPHA")
+
+
+def _count_units(n):
+    return 0.45 + 0.35 * len(_fmt(n))
 
 
 def _count(row, n):
     """A count at the right of a row, just wide enough to be read in full."""
-    text = _fmt(n)
     cell = row.row(align=True)
     cell.alignment = "RIGHT"
-    cell.ui_units_x = 0.45 + 0.35 * len(text)
-    cell.label(text=text)
+    cell.ui_units_x = _count_units(n)
+    cell.label(text=_fmt(n))
+
+
+ICON_UNITS = 0.7        # how wide a button in _icons() is
 
 
 def _icons(row):
@@ -305,6 +310,21 @@ def _icons(row):
     icons = row.row(align=True)
     icons.scale_x = 0.85
     return icons
+
+
+def _issue_name(context, row, item, n):
+    """The name of an issue, which opens and closes it. It goes on below when there isn't enough
+    room next to the count n and the buttons."""
+    icons = 1 + {"ELEMENT": 4, "OBJECT": 2}.get(item.level, 1)      # the arrow and the buttons
+    parts = button_lines(context, item.label, _count_units(n) + ICON_UNITS * icons)
+    col = row.column(align=True)
+    for i, part in enumerate(parts):
+        name = col.row(align=True)
+        name.alert = item.severity == "ERROR"
+        name.alignment = "LEFT"
+        op = name.operator("om3d.scene_prep_toggle", text=part, translate=len(parts) == 1, emboss=False,
+                           icon="BLANK1" if i else SEVERITY_ICON.get(item.severity, "DOT"))
+        op.key = item.key
 
 
 def _issue_buttons(row, item, object_name=""):
@@ -320,7 +340,7 @@ def _issue_buttons(row, item, object_name=""):
         op.object_name = object_name
 
 
-def _draw_fix(layout, state, prefs):
+def _draw_fix(context, layout, state, prefs):
     box = layout.box()
     col = box.column(align=True)
     col.label(text="Transforms", icon="ORIENTATION_GLOBAL")
@@ -360,7 +380,7 @@ def _draw_fix(layout, state, prefs):
     op.dry_run = True
     op = row.operator("om3d.scene_prep_fix", text="Fix", icon="CHECKMARK")
     op.dry_run = False
-    note(bpy.context, layout, "Fix changes the scene. Ctrl+Z undoes it.", "INFO")
+    note(context, layout, "Fix changes the scene. Ctrl+Z undoes it.", "INFO")
 
     if not state.fix_has_run:
         return
@@ -383,9 +403,9 @@ def _draw_fix(layout, state, prefs):
         if sep:
             col.label(text=obj, icon="OBJECT_DATA")
             for part in detail.split(", "):
-                note(bpy.context, col, part, "BLANK1", boxes=1)
+                note(context, col, part, "BLANK1", boxes=1)
         else:
-            note(bpy.context, col, rest, "BLANK1", boxes=1)
+            note(context, col, rest, "BLANK1", boxes=1)
     if len(lines) > 12:
         box.prop(state, "show_fix_log", text=f"Show all {len(lines)}" if not state.show_fix_log
                  else "Show fewer", toggle=True)
@@ -411,7 +431,7 @@ class OM3D_PT_scene_prep(bpy.types.Panel):
         layout.row().prop(state, "scope", expand=True)
         layout.row().prop(state, "mode", expand=True)
         if state.mode == "FIX":
-            _draw_fix(layout, state, prefs)
+            _draw_fix(context, layout, state, prefs)
         else:
             row = layout.row()
             row.scale_y = 1.4
@@ -465,13 +485,9 @@ class OM3D_PT_scene_prep(bpy.types.Panel):
             row = box.row(align=True)
             _icons(row).prop(item, "expanded", text="", emboss=False,
                              icon="TRIA_DOWN" if item.expanded else "TRIA_RIGHT")
-            name = row.row(align=True)
-            name.alert = item.severity == "ERROR"
-            name.alignment = "LEFT"
-            op = name.operator("om3d.scene_prep_toggle", text=item.label, emboss=False,
-                               icon=SEVERITY_ICON.get(item.severity, "DOT"))
-            op.key = item.key
-            _count(row, item.count if item.level == "ELEMENT" else item.object_count or item.count)
+            n = item.count if item.level == "ELEMENT" else item.object_count or item.count
+            _issue_name(context, row, item, n)
+            _count(row, n)
             icons = _icons(row)
             if item.level == "ELEMENT":
                 icons.prop(item, "show_in_viewport", text="", emboss=False,
