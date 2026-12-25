@@ -21,7 +21,7 @@
 - In Edit Mode, Hard edges, no UV seam lists the same edges as in Object Mode. Before, hard edges from Shade Auto Smooth left the list when you pressed Tab, and edges between flat shaded faces that lie in one plane were added.
 - Check Scene leaves the UVs of Unreal collision meshes alone (`UCX_`, `UBX_` and so on). Before, each one was listed as an error for having no UV map, a plain box was listed for hard edges without a UV seam, and Batch Export repeated the warning.
 - Check Scene no longer stops with a Python error on a mesh with broken coordinates (values that are no numbers).
-- Live follows an object that gets another name, by hand or from a button in the issue list. Before, the old name stayed in the list and Live no longer saw what you did to the object until the next Check Scene. An object you delete leaves the list too.
+- Live follows an object that gets another name, by hand or from a button in the issue list. Before, the old name stayed in the list and Live no longer saw what you did to the object until the next Check Scene. An object you delete leaves the list too, and isn't counted in the line above it any more.
 - Ctrl+Z and redo bring the green highlight back as it was, together with the issue list, and Live goes on from there. Before, after Fix and then undo, the highlight kept showing the fixed mesh on top of the un-fixed one.
 - Ctrl+Z after a fix brings the issue list back as it was. Before, Check Scene, Find Pairs, the Name Pairs preview and the exports added no undo step, so one Ctrl+Z emptied their lists too.
 - With Live Update off, the green highlight now follows an object you move. Before, it stayed behind at the old position until the next check.

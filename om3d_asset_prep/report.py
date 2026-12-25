@@ -263,6 +263,8 @@ def _follow_names(scene):
     if not gone and not renamed:
         return
     _held["names"] = {o: o.name for o in old if o in here}
+    for total in ("objects_checked", "meshes_checked"):
+        _held["report"][total] -= len(gone)
     scene_checks.forget(_held["report"], _held["geometry"], gone)
     scene_checks.rename(_held["report"], _held["geometry"], renamed)
     _held["outdated"] = {renamed.get(n, n) for n in _held["outdated"] - gone}

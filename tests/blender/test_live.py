@@ -397,6 +397,7 @@ class RenamedObjects(LiveTest):
         bpy.data.objects.remove(b)
         self.assertEqual(self.listed("ngons"), ["SM_A_low"])
         self.assertNotIn("SM_B_low", overlay.CACHE["geometry"])
+        self.assertEqual(self.prep.summary.split(",")[0], "1 objects")
 
     def test_an_object_that_takes_over_the_name_of_a_deleted_one(self):
         old = self.ngon("SM_A_low")
